@@ -40,8 +40,17 @@ helm/mpl-proxy/
 
 ### Basic Install
 
+The chart's `image.repository` is a placeholder: this project does not publish an
+image to a registry, so build one and point the chart at it.
+
 ```bash
+docker build -t mpl-proxy .
+docker tag mpl-proxy registry.example.com/mpl-proxy:0.1.0
+docker push registry.example.com/mpl-proxy:0.1.0
+
 helm install mpl-proxy ./helm/mpl-proxy \
+  --set image.repository=registry.example.com/mpl-proxy \
+  --set image.tag=0.1.0 \
   --set transport.upstream=http://mcp-server:8080
 ```
 
@@ -70,6 +79,43 @@ helm install mpl-proxy ./helm/mpl-proxy \
 helm upgrade mpl-proxy ./helm/mpl-proxy \
   -f my-values.yaml
 ```
+
+#### Upgrading from a root-owned data volume
+
+The proxy runs as UID 1000 with a read-only root filesystem. Images built before
+that change ran as root, so a data volume they wrote is owned by root and the new
+process cannot write QoM history to it. Fix the ownership once, with the
+deployment scaled to zero so nothing else writes meanwhile. Replace `mpl-proxy`
+with your release name and `mpl-proxy-data` with your claim.
+
+```bash
+kubectl scale deploy/mpl-proxy --replicas=0
+kubectl apply -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mpl-fix-perms
+spec:
+  restartPolicy: Never
+  containers:
+    - name: chown
+      image: busybox
+      command: ["chown", "-R", "1000:1000", "/app/.mpl"]
+      volumeMounts:
+        - name: data
+          mountPath: /app/.mpl
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: mpl-proxy-data
+EOF
+kubectl wait --for=condition=Succeeded pod/mpl-fix-perms --timeout=120s
+kubectl delete pod mpl-fix-perms
+kubectl scale deploy/mpl-proxy --replicas=1
+```
+
+A fresh install needs none of this: the chart mounts an `emptyDir` at
+`/app/.mpl`, and `fsGroup: 1000` in the pod security context makes it writable.
 
 ### Uninstall
 

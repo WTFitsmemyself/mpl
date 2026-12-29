@@ -257,14 +257,9 @@ QoM history is written under `/app/.mpl`, which the chart mounts as an
 
 **Upgrading from an image built before this change:** that image ran as root, so
 a data volume it wrote is owned by root and the non-root process cannot write to
-it. Once, before upgrading:
-
-```bash
-kubectl run fix-perms --rm -it --image=busybox --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":YOUR_CLAIM}}],"containers":[{"name":"f","image":"busybox","command":["chown","-R","1000:1000","/app/.mpl"],"volumeMounts":[{"name":"d","mountPath":"/app/.mpl"}]}]}}'
-```
-
-Or let the new `emptyDir` start empty and lose the history, which is the default
-for a fresh install.
+it. The [Kubernetes guide](https://docs.esploro.group/mpl/deployment/kubernetes/#upgrading-from-a-root-owned-data-volume)
+has the one-off `chown` procedure; a fresh install needs nothing, because the
+chart's data directory is an `emptyDir`.
 
 ---
 
