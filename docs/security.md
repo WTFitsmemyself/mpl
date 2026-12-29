@@ -175,6 +175,10 @@ MPL adds policy-based authorization on top of transport auth:
 
 ## 7. Incident Response
 
+To report a vulnerability in MPL itself, use the private route in
+[SECURITY.md](../SECURITY.md) rather than a public issue. This section is
+what a deployment should do once something has happened.
+
 ### 7.1 Audit Trails
 - **Provenance chains:** every message includes `inputs_ref` linking to prior steps; forms a DAG for reconstruction.
 - **QoM reports:** stored with semantic hashes; used to identify when/where quality degraded.
