@@ -20,9 +20,11 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
 use mpl_proxy::config::{MplConfig, ObservabilityConfig, ProxyConfig, ProxyMode, TransportConfig};
+use mpl_proxy::integrations::closegate::ClosegateConfig;
 use mpl_proxy::integrations::regulus::{
     arguments_sha256, CallContext, RegulusConfig, ADAPTER_CONTROL, UNREACHABLE,
 };
+use mpl_proxy::integrations::GateOutcome;
 use mpl_proxy::proxy::ProxyState;
 
 const EMAIL: &str = "alice.smith@example.com";
@@ -271,6 +273,14 @@ fn write_registry(dir: &Path) -> PathBuf {
 }
 
 async fn harness_with(regulus_url: Option<String>, timeout_ms: u64) -> Harness {
+    harness_full(regulus_url, timeout_ms, None).await
+}
+
+async fn harness_full(
+    regulus_url: Option<String>,
+    timeout_ms: u64,
+    closegate: Option<ClosegateConfig>,
+) -> Harness {
     let stub: Stub = Arc::default();
     let upstream: Upstream = Arc::default();
     let upstream_addr = start_upstream(upstream.clone()).await;
@@ -304,6 +314,7 @@ async fn harness_with(regulus_url: Option<String>, timeout_ms: u64) -> Harness {
             context: context(),
             timeout_ms,
         }),
+        closegate,
         ..Default::default()
     };
     let state = ProxyState::with_options(config, Some(dir.to_str().unwrap()), true)
@@ -331,6 +342,15 @@ fn tool_call(id: u64) -> Value {
 }
 
 async fn send(h: &Harness, body: &Value, session: Option<&str>) -> (StatusCode, HeaderMap, Value) {
+    let (status, headers, body, _) = send_full(h, body, session).await;
+    (status, headers, body)
+}
+
+async fn send_full(
+    h: &Harness,
+    body: &Value,
+    session: Option<&str>,
+) -> (StatusCode, HeaderMap, Value, Option<GateOutcome>) {
     let mut req = Request::builder()
         .method("POST")
         .uri("/mcp")
@@ -343,10 +363,16 @@ async fn send(h: &Harness, body: &Value, session: Option<&str>) -> (StatusCode, 
     let resp = h.state.forward_request("mcp".into(), req).await.unwrap();
     let status = resp.status();
     let headers = resp.headers().clone();
+    let gate = resp.extensions().get::<GateOutcome>().cloned();
     let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
         .await
         .unwrap();
-    (status, headers, serde_json::from_slice(&bytes).unwrap())
+    (
+        status,
+        headers,
+        serde_json::from_slice(&bytes).unwrap(),
+        gate,
+    )
 }
 
 fn calls(h: &Harness, path: &str) -> Vec<Value> {
@@ -698,4 +724,73 @@ fn off_unless_configured_and_bad_config_is_an_error() {
     .unwrap();
     assert!(ProxyConfig::load_with_env(&bad).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn gate_outcome_carries_the_regulus_decisions() {
+    let h = harness().await;
+    let (_, _, _, gate) = send_full(&h, &tool_call(60), None).await;
+    let rg = gate.unwrap().regulus.unwrap();
+    assert_eq!(rg.decision, "allow");
+    assert_eq!(
+        rg.arguments_sha256.as_deref(),
+        Some(arguments_sha256(&transfer_args()).as_str())
+    );
+    assert!(rg.redactions.get("email").is_some_and(|n| *n > 0));
+    assert!(rg.redactions.get("iban").is_some_and(|n| *n > 0));
+    assert_eq!(rg.execution_audit.as_ref().unwrap()["chain_index"], 2);
+    assert_no_pii(&serde_json::to_string(&rg).unwrap());
+
+    h.stub.lock().unwrap().tool = Some(Answer::Block);
+    let (_, _, _, gate) = send_full(&h, &tool_call(61), None).await;
+    let rg = gate.unwrap().regulus.unwrap();
+    assert_eq!(rg.decision, "block");
+    assert_eq!(rg.clause.as_deref(), Some("GDPR Art. 5(1)(b)"));
+}
+
+#[tokio::test]
+async fn envelope_wrapped_tool_calls_are_checked_and_redacted() {
+    let h = harness().await;
+    let body = json!({"id": "env-1", "stype": STYPE, "payload": tool_call(70)});
+    let (_, _, _) = send(&h, &body, None).await;
+    let checks = calls(&h, "/v1/check");
+    assert_eq!(checks[0]["phase"], "tool");
+    assert_eq!(checks[0]["target"], "send_payment");
+    assert_eq!(h.upstream.lock().unwrap().len(), 1);
+    assert_no_pii(&everything_stored(&h).await);
+}
+
+/// An unreachable closegate fails closed, which shows the order: a regulus
+/// refusal answers first; a regulus allow then reaches closegate.
+fn unreachable_closegate() -> ClosegateConfig {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let mut cfg = ClosegateConfig::new(format!("http://{addr}"), "llm:payments-agent");
+    cfg.timeout_ms = 500;
+    cfg
+}
+
+#[tokio::test]
+async fn regulus_checks_before_closegate_and_shares_its_actor() {
+    let h = harness_full(None, 1000, Some(unreachable_closegate())).await;
+    h.stub.lock().unwrap().tool = Some(Answer::Block);
+    let (_, _, body) = send(&h, &tool_call(80), None).await;
+    assert_refused(&body, 80, "block");
+    assert!(body["result"]["structuredContent"]["regulus"].is_object());
+
+    h.stub.lock().unwrap().tool = Some(Answer::Allow);
+    let (_, _, body, gate) = send_full(&h, &tool_call(81), None).await;
+    assert_eq!(body["result"]["isError"], true);
+    assert!(body["result"]["structuredContent"].get("regulus").is_none());
+    assert!(gate.is_none() || gate.unwrap().regulus.is_none());
+    assert!(h.upstream.lock().unwrap().is_empty());
+    assert!(calls(&h, "/v1/audit/events").is_empty());
+
+    // closegate's actor (config actor_id) is the regulus agent_name.
+    let checks = calls(&h, "/v1/check");
+    assert!(checks
+        .iter()
+        .all(|c| c["context"]["agent_name"] == "llm:payments-agent"));
+    assert_no_pii(&everything_stored(&h).await);
 }

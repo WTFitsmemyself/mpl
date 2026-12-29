@@ -37,7 +37,7 @@ sequenceDiagram
     end
 ```
 
-1. **Check.** `POST /v1/check` with phase `tool`, the tool name as `target` and the arguments as `args`, so policy rules can use `args.<name>`. regulus runs the kill switch, the identity-expiry check and the policy.
+1. **Check.** `POST /v1/check` with phase `tool`, the tool name as `target` and the arguments as `args`, so policy rules can use `args.<name>`. regulus runs the kill switch, the identity-expiry check and the policy. A `tools/call` wrapped in an MPL envelope is found and checked the same way. When [closegate](closegate.md) is also configured, regulus decides first and closegate's gate only sees calls regulus allowed.
 2. **Refusal.** Anything but `allow` goes back to the agent as an MCP tool result with `isError: true`. The text is regulus's `message` followed by the `clause`; `structuredContent` holds `decision`, `control`, `code`, `reason` and `clause`. The response also has the header `X-MPL-Regulus-Decision`. The tool does not run.
 3. **Halt.** `halt` refuses the call and ends the MCP session (`Mcp-Session-Id`): every later request in that session gets `404`, as MCP does for a terminated session, without reaching regulus or the tool. The client has to start a new session, and its calls are checked again. Without a session id there is no session to end, so only the call itself is refused.
 4. **Forward.** The MCP server always receives the real arguments.
@@ -45,6 +45,8 @@ sequenceDiagram
 6. **Audit.** `POST /v1/audit/events` with type `tool_execution`, operation `tool.call`, the tool name as `resource`, outcome `success` or `failure`, and in `details` the argument **names** (never the values) and `arguments_sha256`. When the interaction record is written, its `record_sha256` is added too, so the regulus chain and the MPL record point at each other.
 
 `arguments_sha256` is the SHA-256 of the original arguments as canonical JSON (keys sorted, no spaces, non-ASCII escaped), the same bytes as Python's `json.dumps(arguments, sort_keys=True, separators=(",", ":"))`. It lets anyone holding the original arguments prove what the call was, while the stored copies stay redacted.
+
+The decisions also travel with the call: `GateOutcome.regulus` (on the response extensions and on the call's QoM event) holds the `tool` decision, control, code, clause, its audit reference, `arguments_sha256`, the redaction counts and the audit reference of the `tool_execution` event. It holds no argument or result text.
 
 ## Which redaction phase
 
@@ -99,7 +101,7 @@ regulus:
 | `url` | regulus-server base URL, `http://` or `https://`. |
 | `token_env` | Environment variable that holds the bearer token. The token never goes in the file. When the variable is unset, no `Authorization` header is sent. |
 | `timeout_ms` | Timeout for each request to regulus, in milliseconds. Must be positive. |
-| `context` | The `CallContext`: `app_name`, `agent_name`, `tenant_id`, `user_id`, `session_id`, `invocation_id`, `purpose_code`, `subject_id`, `region`, `identity_expires_at` (ISO 8601) and `attributes` (string map). Unknown keys are an error. When `session_id` is not set, the MCP session id is sent. An `identity_expires_at` that is not a valid date-time is sent as `1970-01-01T00:00:00Z`, so calls fail closed. |
+| `context` | The `CallContext`: `app_name`, `agent_name`, `tenant_id`, `user_id`, `session_id`, `invocation_id`, `purpose_code`, `subject_id`, `region`, `identity_expires_at` (ISO 8601) and `attributes` (string map). Unknown keys are an error. When `session_id` is not set, the MCP session id is sent. When `agent_name` is not set and closegate is configured, the actor closegate resolves (its `actor_id`, or the `actor_header_from` header) is sent as `agent_name`, so both services see the same agent. An `identity_expires_at` that is not a valid date-time is sent as `1970-01-01T00:00:00Z`, so calls fail closed. |
 
 ## Try it
 

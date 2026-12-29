@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Moved to esploro-group.** The repository now lives at
+  github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
+  moves to docs.esploro.group/mpl and the website to mpl.esploro.group.
+- **README rewritten finance-first**: a plain-language lead, how mpl fits with
+  closegate, regulus and regulog (#32, #33, #34), honest limits, and install
+  instructions that work today (from source; the SDKs are not on registries yet).
+- **Documentation theme** uses the Esploro palette and serif headings.
+- **CLI reference install section** now gives the Cargo install that works,
+  instead of Homebrew, Go and release-binary routes that do not exist.
+
 ### Fixed
 - **JSON Schema dialect mismatch.** The registry, README and documentation all
   declare JSON Schema 2020-12, but `SchemaValidator` called
@@ -30,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **closegate tool-call gate in the proxy.** With a `closegate:` section in the
+  proxy config, mpl asks closegate's `POST /gate/tool-call` before forwarding a
+  matching MCP `tools/call`, and forwards it only on `allow`. `deny` and
+  `requires_human_approval` come back as an MCP tool result with
+  `isError: true`, in the wording of closegate's own hook (rule text, audit row,
+  request id and the approve-then-retry-once instruction). It fails closed:
+  closegate unreachable, a timeout, a non-2xx answer, an unreadable body or an
+  unknown decision all block the call. The actor is sent in `X-Actor-Id` from
+  the config or a deployment-set header, never from tool arguments. Each
+  decision is added to the QoM event log. Off unless configured. See
+  "Gate MCP tool calls with closegate" in the guides.
 - **regulus control plane in the proxy** (#34). A `regulus:` config section
   (`url`, `token_env`, `context` with the regulus `CallContext` fields,
   `timeout_ms`) turns it on; without it nothing changes. Each MCP
@@ -41,7 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call is recorded with `POST /v1/audit/events` (`tool_execution`, argument
   names and `arguments_sha256` only). Every error fails closed. Redaction
   uses the `model_output` phase until regulus has a phase for tool data
-  (esploro-group/regulus#411). A config file with a `regulus:` section that
+  (esploro-group/regulus#411). regulus decides before closegate's gate and
+  uses closegate's actor as `agent_name`; its decisions ride on
+  `GateOutcome.regulus`. A config file with a `regulus:` section that
   cannot be loaded is now an error instead of a silent fallback to defaults.
 - `crates/mpl-protocol/tests/registry_dialect_test.rs`: walks the real
   `registry/` tree and asserts every schema document compiles through

@@ -40,6 +40,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tracing::{error, warn};
 
+use super::closegate::message_of;
+
 /// Default control-plane URL, the same as the regulus Python client.
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8787";
 /// Environment variable that holds the bearer token by default.
@@ -274,14 +276,74 @@ pub struct ToolCall {
     pub id: Value,
     /// Tool name (`params.name`).
     pub name: String,
-    /// MCP session id, if the client sent one.
-    pub session: Option<String>,
+    /// Session and actor of the request.
+    pub meta: CallMeta,
     /// The `tool` phase decision (always `allow` here).
     pub check: Decision,
     /// SHA-256 over the canonical JSON of the original `params.arguments`.
     pub arguments_sha256: String,
     /// Argument names, sorted.
     pub argument_names: Vec<String>,
+}
+
+/// Who sent a request: the MCP session id and the actor closegate's actor
+/// resolution found (configured `actor_id` or the deployment-set header).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CallMeta {
+    pub session: Option<String>,
+    pub actor: Option<String>,
+}
+
+impl CallMeta {
+    /// The session from the `Mcp-Session-Id` header, plus the given actor.
+    pub fn from_headers(headers: &HeaderMap, actor: Option<String>) -> Self {
+        Self {
+            session: headers
+                .get(SESSION_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string),
+            actor,
+        }
+    }
+}
+
+/// What regulus decided for one call, as stored with the call (QoM event log,
+/// response extensions, interaction record). Holds no argument or result text.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RegulusDecision {
+    /// The `tool` phase decision: `allow`, `block`, `require_confirmation`, `halt`.
+    pub decision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clause: Option<String>,
+    /// Where the `tool` check sits on the regulus audit chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_audit: Option<Map<String, Value>>,
+    /// SHA-256 over the canonical JSON of the original arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments_sha256: Option<String>,
+    /// Redaction counts by pattern name, for what was stored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub redactions: BTreeMap<String, i64>,
+    /// Where the `tool_execution` event sits on the regulus audit chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_audit: Option<Map<String, Value>>,
+}
+
+impl RegulusDecision {
+    fn from_check(d: &Decision) -> Self {
+        Self {
+            decision: d.decision.as_str().to_string(),
+            control: d.control.clone(),
+            code: d.code.clone(),
+            clause: d.clause.clone(),
+            check_audit: d.audit.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// What the proxy does with a request before forwarding it.
@@ -291,7 +353,20 @@ pub enum PreCall {
     /// An allowed tool call: forward, then redact and audit.
     Proceed(Box<ToolCall>),
     /// Refused: send this response and do not forward.
-    Respond(Response<Body>),
+    Respond(Box<Refused>),
+}
+
+/// A request regulus (or the proxy for it) refused.
+pub struct Refused {
+    /// `None` when no check was made (halted session, batch).
+    pub decision: Option<RegulusDecision>,
+    pub response: Response<Body>,
+}
+
+impl PreCall {
+    fn refused(decision: Option<RegulusDecision>, response: Response<Body>) -> Self {
+        PreCall::Respond(Box::new(Refused { decision, response }))
+    }
 }
 
 /// The copies of a tool call that may be stored.
@@ -318,10 +393,26 @@ pub struct RegulusOutcome {
     pub stored: StoredCall,
 }
 
-/// Decisions passed between the steps of one `tools/call`.
-#[derive(Debug, Clone, Default)]
-pub struct GateOutcome {
-    pub regulus: Option<RegulusOutcome>,
+impl ToolCall {
+    /// The summary that goes on `GateOutcome.regulus` before the call is forwarded.
+    pub fn summary(&self) -> RegulusDecision {
+        RegulusDecision {
+            arguments_sha256: Some(self.arguments_sha256.clone()),
+            ..RegulusDecision::from_check(&self.check)
+        }
+    }
+}
+
+impl RegulusOutcome {
+    /// The summary that goes on `GateOutcome.regulus` after redaction (and
+    /// after the audit event, when `execution_audit` is given).
+    pub fn decision(&self, execution_audit: Option<Map<String, Value>>) -> RegulusDecision {
+        RegulusDecision {
+            redactions: self.stored.redactions.clone(),
+            execution_audit,
+            ..self.call.summary()
+        }
+    }
 }
 
 /// A configured regulus control plane.
@@ -379,11 +470,15 @@ impl RegulusControl {
     }
 
     /// The context for one call: the configured context, with the MCP session
-    /// id as `session_id` when the config does not set one.
-    fn context_for(&self, session: Option<&str>) -> CallContext {
+    /// id as `session_id` and the resolved actor as `agent_name` when the
+    /// config does not set them.
+    fn context_for(&self, meta: &CallMeta) -> CallContext {
         let mut ctx = self.context.clone();
         if ctx.session_id.is_none() {
-            ctx.session_id = session.map(str::to_string);
+            ctx.session_id = meta.session.clone();
+        }
+        if ctx.agent_name.is_none() {
+            ctx.agent_name = meta.actor.clone();
         }
         ctx
     }
@@ -406,12 +501,12 @@ impl RegulusControl {
     pub async fn check(
         &self,
         phase: &str,
-        session: Option<&str>,
+        meta: &CallMeta,
         target: Option<&str>,
         texts: &[String],
         args: Option<&Value>,
     ) -> Decision {
-        let mut body = json!({ "phase": phase, "context": self.context_for(session) });
+        let mut body = json!({ "phase": phase, "context": self.context_for(meta) });
         if let Some(target) = target {
             body["target"] = json!(target);
         }
@@ -470,15 +565,15 @@ impl RegulusControl {
     /// decision when the event could not be recorded.
     pub async fn record(
         &self,
-        session: Option<&str>,
+        meta: &CallMeta,
         event_type: &str,
         operation: &str,
         resource: Option<&str>,
         outcome: &str,
         details: Value,
-    ) -> Result<Map<String, Value>, Decision> {
+    ) -> Result<Map<String, Value>, Box<Decision>> {
         let mut body = json!({
-            "context": self.context_for(session),
+            "context": self.context_for(meta),
             "type": event_type,
             "operation": operation,
             "outcome": outcome,
@@ -495,11 +590,11 @@ impl RegulusControl {
                 "could not record {} on the regulus audit chain: {}",
                 operation, e
             );
-            Decision::unreachable(if e.is_timeout() {
+            Box::new(Decision::unreachable(if e.is_timeout() {
                 "timeout"
             } else {
                 "connection error"
-            })
+            }))
         })?;
         let status = response.status();
         if status != reqwest::StatusCode::OK {
@@ -508,40 +603,42 @@ impl RegulusControl {
                 operation,
                 status.as_u16()
             );
-            return Err(Decision::unreachable(&format!("HTTP {}", status.as_u16())));
+            return Err(Box::new(Decision::unreachable(&format!(
+                "HTTP {}",
+                status.as_u16()
+            ))));
         }
         let bytes = response
             .bytes()
             .await
-            .map_err(|_| Decision::unreachable("unreadable response"))?;
+            .map_err(|_| Box::new(Decision::unreachable("unreadable response")))?;
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(Value::Object(audit)) => Ok(audit),
-            _ => Err(Decision::unreachable("unreadable response")),
+            _ => Err(Box::new(Decision::unreachable("unreadable response"))),
         }
     }
 
-    /// Step 1: decide what to do with a request before it is forwarded.
-    pub async fn before_forward(&self, payload: &Value, headers: &HeaderMap) -> PreCall {
-        let session = headers
-            .get(SESSION_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-
-        if let Some(s) = session.as_deref() {
+    /// Step 1: decide what to do with a request before it is forwarded. A
+    /// `tools/call` is found the way closegate finds it: the JSON-RPC message
+    /// itself or the payload of an MPL envelope that wraps one.
+    pub async fn before_forward(&self, payload: &Value, meta: CallMeta) -> PreCall {
+        if let Some(s) = meta.session.as_deref() {
             if self.is_halted(s) {
-                return PreCall::Respond(session_ended_response(payload));
+                return PreCall::refused(None, session_ended_response(payload));
             }
         }
 
-        if let Value::Array(batch) = payload {
-            if batch.iter().any(is_tool_call) {
-                return PreCall::Respond(batch_refused_response());
+        let message = message_of(payload);
+        if let Value::Array(batch) = message {
+            if batch.iter().any(|m| is_tool_call(message_of(m))) {
+                return PreCall::refused(None, batch_refused_response());
             }
             return PreCall::Pass;
         }
-        if !is_tool_call(payload) {
+        if !is_tool_call(message) {
             return PreCall::Pass;
         }
+        let payload = message;
 
         let id = payload.get("id").cloned().unwrap_or(Value::Null);
         let params = payload.get("params");
@@ -560,25 +657,21 @@ impl RegulusControl {
                 "missing_tool_name",
                 "tools/call has no params.name to check.".to_string(),
             );
-            return PreCall::Respond(refusal_response(&id, &decision));
+            let summary = RegulusDecision::from_check(&decision);
+            return PreCall::refused(Some(summary), refusal_response(&id, &decision));
         };
 
         let decision = self
-            .check(
-                TOOL_PHASE,
-                session.as_deref(),
-                Some(&name),
-                &[],
-                Some(&arguments),
-            )
+            .check(TOOL_PHASE, &meta, Some(&name), &[], Some(&arguments))
             .await;
         if !decision.allowed() {
             if decision.decision == DecisionKind::Halt {
-                if let Some(s) = session.as_deref() {
+                if let Some(s) = meta.session.as_deref() {
                     self.halt(s);
                 }
             }
-            return PreCall::Respond(refusal_response(&id, &decision));
+            let summary = RegulusDecision::from_check(&decision);
+            return PreCall::refused(Some(summary), refusal_response(&id, &decision));
         }
 
         let mut argument_names: Vec<String> = arguments
@@ -589,7 +682,7 @@ impl RegulusControl {
         PreCall::Proceed(Box::new(ToolCall {
             id,
             name,
-            session,
+            meta,
             check: decision,
             arguments_sha256: arguments_sha256(&arguments),
             argument_names,
@@ -602,7 +695,7 @@ impl RegulusControl {
     /// string is masked instead and `refusal` says why.
     pub async fn redact_for_storage(
         &self,
-        call: &ToolCall,
+        meta: &CallMeta,
         payload: &Value,
         response: Option<&Value>,
         errors: &[String],
@@ -629,13 +722,11 @@ impl RegulusControl {
             };
         }
 
-        let decision = self
-            .check(REDACTION_PHASE, call.session.as_deref(), None, &texts, None)
-            .await;
+        let decision = self.check(REDACTION_PHASE, meta, None, &texts, None).await;
 
         if !decision.allowed() {
             if decision.decision == DecisionKind::Halt {
-                if let Some(s) = call.session.as_deref() {
+                if let Some(s) = meta.session.as_deref() {
                     self.halt(s);
                 }
             }
@@ -677,7 +768,7 @@ impl RegulusControl {
         call: &ToolCall,
         outcome: &str,
         record_sha256: Option<&str>,
-    ) -> Result<Map<String, Value>, Decision> {
+    ) -> Result<Map<String, Value>, Box<Decision>> {
         let mut details = json!({
             "argument_names": call.argument_names,
             "arguments_sha256": call.arguments_sha256,
@@ -686,7 +777,7 @@ impl RegulusControl {
             details["record_sha256"] = json!(sha);
         }
         self.record(
-            call.session.as_deref(),
+            &call.meta,
             "tool_execution",
             "tool.call",
             Some(&call.name),
@@ -710,6 +801,15 @@ fn validate_url(raw: &str) -> anyhow::Result<String> {
 
 fn is_tool_call(v: &Value) -> bool {
     v.get("method").and_then(Value::as_str) == Some("tools/call")
+}
+
+/// Whether the request is (or batches, or wraps) a `tools/call`, without
+/// asking regulus.
+pub fn is_tool_call_request(payload: &Value) -> bool {
+    match message_of(payload) {
+        Value::Array(batch) => batch.iter().any(|m| is_tool_call(message_of(m))),
+        m => is_tool_call(m),
+    }
 }
 
 /// `success` unless the upstream reported an error for the call.
@@ -750,6 +850,11 @@ fn write_strings(v: &mut Value, it: &mut dyn Iterator<Item = String>) {
 }
 
 fn collect_request_strings(payload: &Value, out: &mut Vec<String>) {
+    let message = message_of(payload);
+    if !std::ptr::eq(message, payload) {
+        // An MPL envelope wrapping the JSON-RPC message.
+        return collect_request_strings(message, out);
+    }
     if let Some(params) = payload.get("params").and_then(Value::as_object) {
         for (k, v) in params {
             if k != "name" {
@@ -760,6 +865,12 @@ fn collect_request_strings(payload: &Value, out: &mut Vec<String>) {
 }
 
 fn write_request_strings(payload: &mut Value, it: &mut dyn Iterator<Item = String>) {
+    if !std::ptr::eq(message_of(payload), &*payload) {
+        if let Some(inner) = payload.get_mut("payload") {
+            write_request_strings(inner, it);
+        }
+        return;
+    }
     if let Some(params) = payload.get_mut("params").and_then(Value::as_object_mut) {
         for (k, v) in params.iter_mut() {
             if k != "name" {
