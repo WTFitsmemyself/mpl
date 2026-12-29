@@ -58,6 +58,9 @@ clap.workspace = true
 # Time
 chrono.workspace = true
 
+# arguments_sha256 for the regulus audit event
+sha2 = "0.10"
+
 # YAML parsing
 serde_yaml = "0.9"
 

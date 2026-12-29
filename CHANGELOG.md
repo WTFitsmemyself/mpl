@@ -30,6 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **regulus control plane in the proxy** (#34). A `regulus:` config section
+  (`url`, `token_env`, `context` with the regulus `CallContext` fields,
+  `timeout_ms`) turns it on; without it nothing changes. Each MCP
+  `tools/call` is checked with `POST /v1/check` phase `tool` (kill switch,
+  identity expiry, policy) before it is forwarded; a refusal comes back as an
+  `isError` tool result with regulus's message and clause, and `halt` also
+  ends the MCP session. Argument, result and validation-error strings are
+  redacted before the QoM event log and learning samples store them, and the
+  call is recorded with `POST /v1/audit/events` (`tool_execution`, argument
+  names and `arguments_sha256` only). Every error fails closed. Redaction
+  uses the `model_output` phase until regulus has a phase for tool data
+  (esploro-group/regulus#411). A config file with a `regulus:` section that
+  cannot be loaded is now an error instead of a silent fallback to defaults.
 - `crates/mpl-protocol/tests/registry_dialect_test.rs`: walks the real
   `registry/` tree and asserts every schema document compiles through
   `SchemaValidator`, and that none declares an unsupported JSON Schema dialect.
