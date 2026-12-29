@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gains the UID 1000 user the chart's `runAsNonRoot` needs and a `/app/.mpl` data directory
   the chart mounts as an `emptyDir`, so `readOnlyRootFilesystem: true` works and QoM history
   survives a restart of nothing but the pod (#21).
+- **CI: TypeScript SDK job.** `npm ci`, `npm run typecheck`, `npm test` and
+  `npm run build` on Node 18 and 20, as a matrix, with npm downloads cached
+  from `typescript/package-lock.json`, so a change in `typescript/` is caught
+  in CI rather than in review (#6).
 - **closegate tool-call gate in the proxy.** With a `closegate:` section in the
   proxy config, mpl asks closegate's `POST /gate/tool-call` before forwarding a
   matching MCP `tools/call`, and forwards it only on `allow`. `deny` and

@@ -18,7 +18,7 @@ Python SDK (in `python/`, as CI runs it):
 - `uv venv && uv pip install maturin pytest pytest-asyncio && uv run maturin develop`
 - `uv run python -m pytest mpl_sdk/tests/ -v`
 
-TypeScript SDK (in `typescript/`, not run in CI yet): `npm ci`, `npm run typecheck`, `npm test`, `npm run build`.
+TypeScript SDK (in `typescript/`, `typescript-tests` job): `npm ci`, `npm run typecheck`, `npm test`, `npm run build`.
 
 Docker: `docker build .`
 
