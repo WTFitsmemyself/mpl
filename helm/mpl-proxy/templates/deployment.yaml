@@ -71,11 +71,17 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            # QoM history: /app/.mpl is owned by 1000 in the image, and has to
+            # stay writable while the root filesystem is read-only.
+            - name: data
+              mountPath: /app/.mpl
       volumes:
         - name: config
           configMap:
             name: {{ include "mpl-proxy.fullname" . }}-config
         - name: tmp
+          emptyDir: {}
+        - name: data
           emptyDir: {}
       {{- with .Values.nodeSelector }}
       nodeSelector:

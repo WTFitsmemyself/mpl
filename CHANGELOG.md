@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **A published, non-root proxy image.** Each release now builds `linux/amd64` and
+  `linux/arm64` and pushes `ghcr.io/esploro-group/mpl-proxy:<version>` and `:latest` with an
+  SBOM and provenance, which is the image the Helm chart already expects. The image itself
+  gains the UID 1000 user the chart's `runAsNonRoot` needs and a `/app/.mpl` data directory
+  the chart mounts as an `emptyDir`, so `readOnlyRootFilesystem: true` works and QoM history
+  survives a restart of nothing but the pod (#21).
 - **closegate tool-call gate in the proxy.** With a `closegate:` section in the
   proxy config, mpl asks closegate's `POST /gate/tool-call` before forwarding a
   matching MCP `tools/call`, and forwards it only on `allow`. `deny` and

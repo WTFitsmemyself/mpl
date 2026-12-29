@@ -230,6 +230,27 @@ docker compose up -d
 curl http://localhost:9443/health  # {"status": "healthy"}
 ```
 
+### Kubernetes
+
+Each release publishes the proxy image the chart expects — multi-arch
+(`linux/amd64`, `linux/arm64`), non-root, with an SBOM and provenance — so
+`helm install` needs no local build:
+
+```bash
+helm install mpl-proxy ./helm/mpl-proxy \
+  --set transport.upstream=my-mcp-server:8080
+
+kubectl rollout status deploy/mpl-proxy
+```
+
+The chart runs it as UID 1000 with `readOnlyRootFilesystem: true`; QoM history
+is written to an `emptyDir` mounted at `/app/.mpl`, so nothing touches the image
+layer. To check the image on its own:
+
+```bash
+docker run --rm ghcr.io/esploro-group/mpl-proxy:0.1.2 --help
+```
+
 ---
 
 ## How It Works
