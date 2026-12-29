@@ -6,7 +6,7 @@ use rmcp::{
     handler::server::tool::ToolRouter,
     handler::server::wrapper::Parameters,
     model::{
-        CallToolResult, Content, Implementation, InitializeResult, ProtocolVersion,
+        CallToolResult, ContentBlock, Implementation, InitializeResult, ProtocolVersion,
         ServerCapabilities,
     },
     tool, tool_router, ServerHandler, ServiceExt,
@@ -91,7 +91,7 @@ impl MockMcpServer {
         let mut events = self.events.lock().await;
         events.push(event_str.clone());
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Created event: {}",
             input.0.title
         ))]))
@@ -107,7 +107,7 @@ impl MockMcpServer {
         *counter += input.0.amount;
         let new_value = *counter;
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Counter is now: {}",
             new_value
         ))]))
@@ -118,7 +118,7 @@ impl MockMcpServer {
     async fn get_counter(&self) -> Result<CallToolResult, rmcp::ErrorData> {
         let counter = self.counter.lock().await;
 
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Counter value: {}",
             *counter
         ))]))
@@ -127,7 +127,7 @@ impl MockMcpServer {
     /// Echo back input for testing
     #[tool(description = "Echo back the provided message")]
     async fn echo(&self, input: Parameters<EchoInput>) -> Result<CallToolResult, rmcp::ErrorData> {
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Echo: {}",
             input.0.message
         ))]))
@@ -136,35 +136,28 @@ impl MockMcpServer {
 
 impl ServerHandler for MockMcpServer {
     fn get_info(&self) -> InitializeResult {
-        InitializeResult {
-            protocol_version: ProtocolVersion::LATEST,
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
-            server_info: Implementation {
-                name: "mock-mcp-server".to_string(),
-                version: "1.0.0".to_string(),
-                ..Default::default()
-            },
-            instructions: None,
-        }
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("mock-mcp-server", "1.0.0"))
+            .with_protocol_version(ProtocolVersion::LATEST)
     }
 
     async fn list_tools(
         &self,
-        _request: Option<rmcp::model::PaginatedRequestParam>,
+        _request: Option<rmcp::model::PaginatedRequestParams>,
         _context: rmcp::service::RequestContext<rmcp::service::RoleServer>,
     ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
         let tools = self.tool_router.list_all();
         Ok(rmcp::model::ListToolsResult {
             tools,
-            next_cursor: None,
+            ..Default::default()
         })
     }
 
     async fn call_tool(
         &self,
-        request: rmcp::model::CallToolRequestParam,
+        request: rmcp::model::CallToolRequestParams,
         context: rmcp::service::RequestContext<rmcp::service::RoleServer>,
-    ) -> Result<CallToolResult, rmcp::ErrorData> {
+    ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
         let tool_context =
             rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         self.tool_router.call(tool_context).await
@@ -196,8 +189,9 @@ mod tests {
 
         // Verify server info - peer_info returns Option<&InitializeResult>
         let peer = client.peer_info().unwrap();
-        assert_eq!(peer.server_info.name, "mock-mcp-server");
-        assert_eq!(peer.server_info.version, "1.0.0");
+        let server_info = peer.server_info.as_ref().expect("server info is set");
+        assert_eq!(server_info.name, "mock-mcp-server");
+        assert_eq!(server_info.version, "1.0.0");
 
         // Cleanup
         client.cancel().await.ok();
@@ -257,15 +251,14 @@ mod tests {
 
         // Call echo tool
         let result = client
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "echo".into(),
-                arguments: Some(
+            .call_tool(
+                rmcp::model::CallToolRequestParams::new("echo").with_arguments(
                     serde_json::json!({"message": "Hello MCP!"})
                         .as_object()
                         .unwrap()
                         .clone(),
                 ),
-            })
+            )
             .await
             .unwrap();
 
@@ -294,15 +287,14 @@ mod tests {
 
         // Increment counter
         let result = client
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "increment".into(),
-                arguments: Some(
+            .call_tool(
+                rmcp::model::CallToolRequestParams::new("increment").with_arguments(
                     serde_json::json!({"amount": 5})
                         .as_object()
                         .unwrap()
                         .clone(),
                 ),
-            })
+            )
             .await
             .unwrap();
 
@@ -311,10 +303,7 @@ mod tests {
 
         // Get counter
         let result = client
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "get_counter".into(),
-                arguments: None,
-            })
+            .call_tool(rmcp::model::CallToolRequestParams::new("get_counter"))
             .await
             .unwrap();
 
@@ -323,15 +312,14 @@ mod tests {
 
         // Increment again
         let result = client
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "increment".into(),
-                arguments: Some(
+            .call_tool(
+                rmcp::model::CallToolRequestParams::new("increment").with_arguments(
                     serde_json::json!({"amount": 3})
                         .as_object()
                         .unwrap()
                         .clone(),
                 ),
-            })
+            )
             .await
             .unwrap();
 
@@ -358,20 +346,7 @@ mod tests {
 
         // Create calendar event
         let result = client
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "calendar_create".into(),
-                arguments: Some(
-                    serde_json::json!({
-                        "title": "Team Standup",
-                        "start": "2024-01-15T09:00:00Z",
-                        "end": "2024-01-15T09:30:00Z",
-                        "description": "Daily team sync"
-                    })
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-                ),
-            })
+            .call_tool(rmcp::model::CallToolRequestParams::new("calendar_create").with_arguments(serde_json::json!({ "title": "Team Standup", "start": "2024-01-15T09:00:00Z", "end": "2024-01-15T09:30:00Z", "description": "Daily team sync" }) .as_object() .unwrap() .clone(),))
             .await
             .unwrap();
 
@@ -450,15 +425,14 @@ mod tests {
 
         // Client 1 increments
         let result = client1
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "increment".into(),
-                arguments: Some(
+            .call_tool(
+                rmcp::model::CallToolRequestParams::new("increment").with_arguments(
                     serde_json::json!({"amount": 10})
                         .as_object()
                         .unwrap()
                         .clone(),
                 ),
-            })
+            )
             .await
             .unwrap();
 
@@ -467,10 +441,7 @@ mod tests {
 
         // Client 2 should see same counter (shared state)
         let result = client2
-            .call_tool(rmcp::model::CallToolRequestParam {
-                name: "get_counter".into(),
-                arguments: None,
-            })
+            .call_tool(rmcp::model::CallToolRequestParams::new("get_counter"))
             .await
             .unwrap();
 

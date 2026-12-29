@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Integration tests run against the current MCP Rust SDK (rmcp 3.x).** The MCP tests were
+  pinned to rmcp 0.8, which `.cargo/audit.toml` ignored two advisories for; they now run against
+  3.17.1 with their assertions unchanged, and those two ignores are gone. The A2A tests stay on
+  a2a-rs 0.1: 0.13 would clear the five remaining ignores but removed `DefaultRequestProcessor`
+  and rebuilt the server around ports, so that test needs rewriting rather than repointing (#53).
 - **Moved to esploro-group.** The repository now lives at
   github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
   moves to docs.esploro.group/mpl and the website to mpl.esploro.group.
