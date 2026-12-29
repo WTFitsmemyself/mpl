@@ -30,6 +30,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **regulog proof records (#32).** `mpl_core::proof_record` builds, writes and
+  verifies records in regulog's proof-record format, byte-for-byte compatible
+  with regulog's Python `canonical_json` / `record_sha256` (own JSON parser and
+  writer, Python `repr` float formatting). The proxy writes one `mpl.interaction`
+  record per MCP `tools/call` when `mpl.proof_records_dir` (or
+  `MPL_PROOF_RECORDS_DIR`, or `mpl proxy --proof-records DIR`) is set; off by
+  default, fails closed when set. New `mpl verify-record <file> [--json]` with
+  regulog's outcomes (valid, tampered, no hash) and exit codes. Cross-language
+  fixtures written by regulog's own `write_proof` live in
+  `crates/mpl-protocol/tests/fixtures/regulog/` with the script that made them,
+  and a new CI job checks Rust-written records with regulog's `verify_record`.
+  The BLAKE3 semantic hash is unchanged.
 - `crates/mpl-protocol/tests/registry_dialect_test.rs`: walks the real
   `registry/` tree and asserts every schema document compiles through
   `SchemaValidator`, and that none declares an unsupported JSON Schema dialect.

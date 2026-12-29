@@ -12,3 +12,4 @@ pub mod qom_evaluate;
 pub mod schemas;
 pub mod ui;
 pub mod validate;
+pub mod verify_record;

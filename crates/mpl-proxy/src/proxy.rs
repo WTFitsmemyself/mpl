@@ -20,6 +20,7 @@ use mpl_core::qom::{QomMetrics, QomProfile};
 use mpl_core::validation::SchemaValidator;
 
 use crate::config::{ProxyConfig, ProxyMode};
+use crate::integrations::proof_records::{ProofRecorder, UpstreamOutcome};
 use crate::metrics::MetricsState;
 use crate::qom_recorder::{QomRecorder, QomRecorderConfig, QomScores};
 use crate::traffic::TrafficRecorder;
@@ -131,6 +132,9 @@ pub struct ProxyState {
 
     /// Counter for generating callback IDs
     toc_counter: std::sync::atomic::AtomicU64,
+
+    /// regulog proof record writer (`None` unless `mpl.proof_records_dir` is set)
+    pub proof_recorder: Option<ProofRecorder>,
 }
 
 impl ProxyState {
@@ -202,6 +206,11 @@ impl ProxyState {
         // Load ontology specs from registry
         Self::load_ontologies_from_registry(&qom_recorder, registry_path).await;
 
+        let proof_recorder = ProofRecorder::from_config(&config)?;
+        if let Some(r) = &proof_recorder {
+            info!("Writing proof records to {}", r.dir().display());
+        }
+
         info!("Proxy state initialized");
         info!("Mode: {:?}", config.mpl.mode);
         info!("Loaded {} schemas", validator.registered_stypes().len());
@@ -220,6 +229,7 @@ impl ProxyState {
             pending_toc: Arc::new(RwLock::new(HashMap::new())),
             completed_toc: Arc::new(RwLock::new(HashMap::new())),
             toc_counter: std::sync::atomic::AtomicU64::new(0),
+            proof_recorder,
         })
     }
 
@@ -806,6 +816,16 @@ impl ProxyState {
                     self.traffic_recorder.record(record);
                 }
 
+                if let Some(resp) = self.persist_proof_record(
+                    &payload,
+                    envelope.as_ref(),
+                    &headers,
+                    Some(&result),
+                    None,
+                ) {
+                    return Ok(resp);
+                }
+
                 return Ok(Response::builder()
                     .status(StatusCode::BAD_REQUEST)
                     .header("content-type", "application/json")
@@ -837,6 +857,20 @@ impl ProxyState {
         let status_code = status.as_u16();
         let response_headers = upstream_response.headers().clone();
         let body = upstream_response.bytes().await?;
+
+        let outcome = UpstreamOutcome {
+            status: status_code,
+            body: &body,
+        };
+        if let Some(resp) = self.persist_proof_record(
+            &payload,
+            envelope.as_ref(),
+            &headers,
+            validation_result.as_ref(),
+            Some(outcome),
+        ) {
+            return Ok(resp);
+        }
 
         // Record traffic if learning is enabled
         if self.traffic_recorder.is_enabled() {

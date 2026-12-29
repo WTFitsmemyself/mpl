@@ -106,6 +106,35 @@ jobs:
       - name: Run conformance tests
         run: ./target/release/mpl conformance --registry ./registry --verbose
 
+  # regulog proof records: Rust and regulog's Python must agree byte for byte
+  regulog-compat:
+    name: regulog Proof Record Compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out regulog
+        uses: actions/checkout@v4
+        with:
+          repository: esploro-group/regulog
+          path: regulog-src
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python-written fixtures are current; Rust-written fixtures verify in Python
+        run: python3 -I -B crates/mpl-protocol/tests/fixtures/regulog/generate.py --regulog-src regulog-src/packages/regulog-core/src --check
+
+      - name: Fresh Rust records verify with regulog verify_record
+        env:
+          REGULOG_CORE_SRC: ${{ github.workspace }}/regulog-src/packages/regulog-core/src
+        run: cargo test -p mpl-protocol --test regulog_compat
+
   # Security audit (cargo-audit; documented allow-list in .cargo/audit.toml)
   security-audit:
     name: Security Audit

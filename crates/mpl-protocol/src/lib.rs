@@ -26,6 +26,7 @@ pub mod hash;
 pub mod metrics;
 pub mod ontology;
 pub mod policy;
+pub mod proof_record;
 pub mod qom;
 pub mod stype;
 pub mod util;

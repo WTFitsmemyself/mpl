@@ -1,0 +1,47 @@
+{
+  "REGULOG-fixture-badtype.json": {
+    "status": "tampered",
+    "record_sha256": "d175783c03f961b58708519665f8ae90596f2e4a10e07a7a9873d593c264769a",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"bools\":[true,false,null],\"deep\":{\"a\":{\"b\":{\"c\":{\"d\":[1,[2,[3,{\"e\":null}]]]}}}},\"empty_list\":[],\"empty_obj\":{},\"list_of_empties\":[[],{},[[]],[{}]],\"mixed\":[{\"a\":[{\"b\":{},\"y\":[]}],\"z\":1}]},\"proof_id\":\"REGULOG-fixture-nested\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{},\"verdict\":{\"regimes\":{\"UK\":{\"citations\":[{\"source\":\"COBS 4.12A\",\"steps\":[]}],\"violations\":[]}}}}"
+  },
+  "REGULOG-fixture-escapes.json": {
+    "status": "valid",
+    "record_sha256": "8f9cb56a949b340ae14a402359af541653265a5460755ce059ae5287de8012e1",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"backslash\":\"C:\\\\path\\\\to\",\"controls\":\"\\n\\r\\t\\b\\f\",\"key\\nwith\\tescapes\\\"\":\"value\\\\\",\"nul_and_unit_sep\":\"\\u0000\\u0001\\u001f\",\"quote\":\"say \\\"hi\\\"\",\"slash\":\"a/b</script>\"},\"proof_id\":\"REGULOG-fixture-escapes\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{\"pack\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"verdict\":{\"message\":\"line1\\nline2\",\"tab\\tkey\":\"\\u0007\"}}"
+  },
+  "REGULOG-fixture-nested.json": {
+    "status": "valid",
+    "record_sha256": "d175783c03f961b58708519665f8ae90596f2e4a10e07a7a9873d593c264769a",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"bools\":[true,false,null],\"deep\":{\"a\":{\"b\":{\"c\":{\"d\":[1,[2,[3,{\"e\":null}]]]}}}},\"empty_list\":[],\"empty_obj\":{},\"list_of_empties\":[[],{},[[]],[{}]],\"mixed\":[{\"a\":[{\"b\":{},\"y\":[]}],\"z\":1}]},\"proof_id\":\"REGULOG-fixture-nested\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{},\"verdict\":{\"regimes\":{\"UK\":{\"citations\":[{\"source\":\"COBS 4.12A\",\"steps\":[]}],\"violations\":[]}}}}"
+  },
+  "REGULOG-fixture-nohash.json": {
+    "status": "no_hash",
+    "record_sha256": "81b1716c8f6a52ee58e61aba28548b88c7745f85ef8f018055809519cb7feb39",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"legacy\":true},\"proof_id\":\"REGULOG-fixture-nohash\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{},\"verdict\":{\"status\":\"COMPLIANT\"}}"
+  },
+  "REGULOG-fixture-nonfinite.json": {
+    "status": "valid",
+    "record_sha256": "0951bf991605a99af7415bf04a1e35271d7dddcabefce75bdad6f1daf0f03d89",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"values\":[NaN,Infinity,-Infinity]},\"proof_id\":\"REGULOG-fixture-nonfinite\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{},\"verdict\":{\"ok\":false}}"
+  },
+  "REGULOG-fixture-numbers.json": {
+    "status": "valid",
+    "record_sha256": "13101e65d4c979ea9d1501e953f77e76e403b1a65ad2f3e482202b03d07fdcbd",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"floats\":[0.0,-0.0,0.1,1.5,100.0,3.14159,1e-07,2.5e-05,0.0001,1000000000000000.0,1e+16,1e+22,1.2345e+16,5e-324,1.7976931348623157e+308,0.30000000000000004,123456789.123,-2.5e-300],\"ints\":[0,-1,1,9007199254740992,9223372036854775808,18446744073709551617,-1180591620717411303424,10000000000000000000000000000000000000000]},\"proof_id\":\"REGULOG-fixture-numbers\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{\"pack\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"},\"verdict\":{\"count\":3,\"score\":0.95,\"threshold\":0.9}}"
+  },
+  "REGULOG-fixture-realistic.json": {
+    "status": "valid",
+    "record_sha256": "864d1bd9a2c2a75ff6f76942a801509db602d5a0bc9a868597e854319a1ecc98",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"client\":{\"categorisation\":\"restricted\",\"id\":\"C-42\",\"jurisdiction\":\"UK\"},\"investment\":{\"amount_gbp\":2500.5,\"asset\":\"BTC\"},\"promotion\":{\"channel\":\"social\",\"id\":\"PROMO-001\",\"text\":\"Invest in £BTC now — 10% bonus!\"}},\"proof_id\":\"REGULOG-fixture-realistic\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{\"UK\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"},\"verdict\":{\"compliant\":false,\"derivation\":[[\"violation\",[\"PROMO-001\",\"risk_warning_missing\"]]],\"violations\":[{\"citation\":\"COBS 4.12A.36R\",\"rule\":\"risk_warning_missing\",\"severity\":\"high\"},{\"citation\":\"COBS 4.12A.18R\",\"rule\":\"incentive_prohibited\",\"severity\":\"high\"}]}}"
+  },
+  "REGULOG-fixture-tampered.json": {
+    "status": "tampered",
+    "record_sha256": "dd32ae4415344ca515c1731c50532da85a01d90f1cb087c5636095f46122abda",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"city\":\"Zürick\",\"combining\":\"é vs é\",\"del_and_bom\":\"xy﻿z\",\"emoji\":\"😀 and 🇬🇧\",\"jp\":\"日本語のテキスト\",\"keys\":{\"10\":7,\"9\":8,\"Z\":5,\"a\":6,\"e\":2,\"é\":1,\"￿\":3,\"𝔸\":4},\"line_sep\":\"a b c\",\"rtl\":\"مرحبا\"},\"proof_id\":\"REGULOG-fixture-unicode\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{\"UK\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ÉU\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"verdict\":{\"note\":\"Überprüfung bestanden\",\"status\":\"COMPLIANT\"}}"
+  },
+  "REGULOG-fixture-unicode.json": {
+    "status": "valid",
+    "record_sha256": "d4933dad1797541d1ade01755d71426bceef8cdc23f158260ec6f9bb831c76c8",
+    "canonical": "{\"evaluated_at\":\"2026-12-29T12:00:00.000000+00:00\",\"inputs\":{\"city\":\"Zürich\",\"combining\":\"é vs é\",\"del_and_bom\":\"xy﻿z\",\"emoji\":\"😀 and 🇬🇧\",\"jp\":\"日本語のテキスト\",\"keys\":{\"10\":7,\"9\":8,\"Z\":5,\"a\":6,\"e\":2,\"é\":1,\"￿\":3,\"𝔸\":4},\"line_sep\":\"a b c\",\"rtl\":\"مرحبا\"},\"proof_id\":\"REGULOG-fixture-unicode\",\"regulog_version\":\"0.3.0\",\"rule_pack_digests\":{\"UK\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ÉU\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"verdict\":{\"note\":\"Überprüfung bestanden\",\"status\":\"COMPLIANT\"}}"
+  }
+}

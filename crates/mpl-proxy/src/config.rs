@@ -39,6 +39,7 @@ impl ProxyConfig {
     /// - MPL_PROFILE: QoM profile name
     /// - MPL_ENFORCE_SCHEMA: "true" or "false"
     /// - MPL_ENFORCE_ASSERTIONS: "true" or "false"
+    /// - MPL_PROOF_RECORDS_DIR: directory for regulog proof records (off when unset)
     /// - MPL_CONNECT_TIMEOUT_MS: Connection timeout
     /// - MPL_REQUEST_TIMEOUT_MS: Request timeout
     /// - MPL_METRICS_PORT: Metrics server port
@@ -87,6 +88,9 @@ impl ProxyConfig {
         }
         if let Ok(val) = env::var("MPL_ENFORCE_ASSERTIONS") {
             self.mpl.enforce_assertions = val.to_lowercase() == "true";
+        }
+        if let Ok(val) = env::var("MPL_PROOF_RECORDS_DIR") {
+            self.mpl.proof_records_dir = Some(val).filter(|v| !v.is_empty());
         }
 
         // Observability settings
@@ -247,6 +251,10 @@ pub struct MplConfig {
     /// Enable policy engine
     #[serde(default)]
     pub policy_engine: bool,
+
+    /// Write a regulog proof record per `tools/call` to this directory (off when unset)
+    #[serde(default)]
+    pub proof_records_dir: Option<String>,
 }
 
 fn default_registry() -> String {
@@ -266,6 +274,7 @@ impl Default for MplConfig {
             enforce_schema: true,
             enforce_assertions: true,
             policy_engine: false,
+            proof_records_dir: None,
         }
     }
 }
