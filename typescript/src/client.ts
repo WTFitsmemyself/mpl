@@ -156,12 +156,17 @@ export class Client {
       const qomResult = response.headers.get('X-MPL-QoM-Result') ?? 'pass';
       const qomPassed = qomResult.toLowerCase() === 'pass';
 
-      const data = await response.json();
+      // `lib` is ES2022 with no DOM, so fetch's json() is typed `unknown`
+      const data = (await response.json()) as {
+        error?: { message?: string };
+        result?: unknown;
+      };
 
       // Check for JSON-RPC error
       if (data.error) {
         if (this.mode === Mode.Production) {
           throw new MplError(
+            'E-MPL-UNKNOWN',
             `Tool call failed: ${data.error.message ?? JSON.stringify(data.error)}`,
           );
         }
@@ -180,7 +185,7 @@ export class Client {
       };
     } catch (error) {
       if (error instanceof MplError) throw error;
-      throw new MplError(`Request failed: ${error}`);
+      throw new MplError('E-MPL-UNKNOWN', `Request failed: ${error}`);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -230,7 +235,7 @@ export class Client {
         qomPassed,
       };
     } catch (error) {
-      throw new MplError(`Request failed: ${error}`);
+      throw new MplError('E-MPL-UNKNOWN', `Request failed: ${error}`);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -241,7 +246,7 @@ export class Client {
    */
   async health(): Promise<{ status: string; version: string }> {
     const response = await fetch(`${this.endpoint}/health`);
-    return response.json();
+    return (await response.json()) as { status: string; version: string };
   }
 
   /**
@@ -254,7 +259,12 @@ export class Client {
     capabilities: Record<string, boolean>;
   }> {
     const response = await fetch(`${this.endpoint}/capabilities`);
-    return response.json();
+    return (await response.json()) as {
+      version: string;
+      stypes: string[];
+      profiles: string[];
+      capabilities: Record<string, boolean>;
+    };
   }
 }
 
@@ -276,8 +286,8 @@ export class Client {
  */
 export function typed(stype: string): MethodDecorator {
   return function (
-    target: object,
-    propertyKey: string | symbol,
+    _target: object,
+    _propertyKey: string | symbol,
     descriptor: PropertyDescriptor,
   ): PropertyDescriptor {
     const originalMethod = descriptor.value;

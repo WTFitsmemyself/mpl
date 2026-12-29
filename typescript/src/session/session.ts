@@ -3,8 +3,8 @@
  */
 
 import WebSocket from 'ws';
-import { MplEnvelope, MplEnvelopeOptions } from '../types/envelope';
-import { QomProfile, QomMetrics } from '../types/qom';
+import { MplEnvelope } from '../types/envelope';
+import { QomProfile } from '../types/qom';
 import { SchemaValidator } from '../validation/schema-validator';
 import { semanticHash } from '../validation/hash';
 import {
@@ -47,7 +47,6 @@ export class Session {
   private config: SessionConfig;
   private ws?: WebSocket;
   private validator: SchemaValidator;
-  private qomProfile?: QomProfile;
   private negotiated?: NegotiatedCapabilities;
   private connected: boolean = false;
   private messageHandlers: Map<string, MessageHandler> = new Map();
@@ -86,7 +85,7 @@ export class Session {
 
       // Load QoM profile
       if (this.config.qomProfile) {
-        this.qomProfile = this.loadQomProfile(this.config.qomProfile);
+        this.loadQomProfile(this.config.qomProfile);  // validates the name
       }
 
       return this.negotiated;
