@@ -89,7 +89,10 @@ deployment scaled to zero so nothing else writes meanwhile. Replace `mpl-proxy`
 with your release name and `mpl-proxy-data` with your claim.
 
 ```bash
+# Record the current count, so it goes back to what you had rather than to a guess.
+REPLICAS=$(kubectl get deploy/mpl-proxy -o jsonpath='{.spec.replicas}')
 kubectl scale deploy/mpl-proxy --replicas=0
+
 kubectl apply -f - <<'EOF'
 apiVersion: v1
 kind: Pod
@@ -109,9 +112,17 @@ spec:
       persistentVolumeClaim:
         claimName: mpl-proxy-data
 EOF
-kubectl wait --for=condition=Succeeded pod/mpl-fix-perms --timeout=120s
+# `Succeeded` is a pod *phase*, not a condition, so wait on the phase itself.
+kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/mpl-fix-perms --timeout=120s
 kubectl delete pod mpl-fix-perms
-kubectl scale deploy/mpl-proxy --replicas=1
+kubectl scale deploy/mpl-proxy --replicas="$REPLICAS"
+```
+
+`--for=jsonpath` needs **kubectl 1.23 or newer**; on an older client, follow it
+instead and stop when it reports `Succeeded`:
+
+```bash
+kubectl get pod mpl-fix-perms -w
 ```
 
 A fresh install needs none of this: the chart mounts an `emptyDir` at
