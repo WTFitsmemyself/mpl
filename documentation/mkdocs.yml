@@ -133,6 +133,8 @@ nav:
           - MPL with A2A: guides/integration/mpl-with-a2a.md
           - Existing Infrastructure: guides/integration/existing-infrastructure.md
           - Gate MCP tool calls with closegate: guides/integration/closegate.md
+          - regulog Proof Records: guides/integration/regulog-proof-records.md
+          - Redaction, kill switch and audit with regulus: guides/integration/regulus.md
       - Operations:
           - Monitoring & Metrics: guides/operations/monitoring.md
           - Troubleshooting: guides/operations/troubleshooting.md

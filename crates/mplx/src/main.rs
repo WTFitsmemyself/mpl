@@ -70,6 +70,10 @@ enum Commands {
         /// Web UI port
         #[arg(long, default_value = "9080")]
         ui_port: u16,
+
+        /// Write a regulog proof record per tools/call to this directory (off by default)
+        #[arg(long, value_name = "DIR")]
+        proof_records: Option<String>,
     },
 
     /// Schema management and inference
@@ -180,6 +184,20 @@ enum Commands {
     Qom {
         #[command(subcommand)]
         command: QomCommands,
+    },
+
+    /// Check a regulog proof record against its record_sha256
+    ///
+    /// Exit 0 if the record is valid, or has no hash (written before regulog added
+    /// one); exit 1 if it was changed after it was written; exit 2 if the file is
+    /// not a JSON object. Same outcomes as `regulog verify-record`.
+    VerifyRecord {
+        /// Proof record JSON file
+        file: std::path::PathBuf,
+
+        /// Print the result as JSON
+        #[arg(long)]
+        json: bool,
     },
 
     /// Run conformance tests on the registry
@@ -350,6 +368,7 @@ async fn main() -> Result<()> {
             metrics_port,
             ui,
             ui_port,
+            proof_records,
         } => {
             commands::proxy::run(
                 &upstream,
@@ -360,6 +379,7 @@ async fn main() -> Result<()> {
                 metrics_port,
                 ui,
                 ui_port,
+                proof_records.as_deref(),
                 &data_dir,
                 cli.verbose,
             )
@@ -438,6 +458,12 @@ async fn main() -> Result<()> {
                 commands::qom_evaluate::run(&profile, &payload, response.as_deref(), &registry)?;
             }
         },
+        Commands::VerifyRecord { file, json } => {
+            let code = commands::verify_record::run(&file, json);
+            if code != commands::verify_record::EXIT_VALID {
+                std::process::exit(code);
+            }
+        }
         Commands::Conformance { registry, filter } => {
             commands::conformance::run(&registry, filter.as_deref(), cli.verbose)?;
         }

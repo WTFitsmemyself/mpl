@@ -26,6 +26,7 @@ pub async fn run(
     metrics_port: u16,
     ui_enabled: bool,
     ui_port: u16,
+    proof_records: Option<&str>,
     data_dir: &str,
     _verbose: bool,
 ) -> Result<()> {
@@ -66,6 +67,7 @@ pub async fn run(
             }),
             enforce_schema: matches!(mode, Mode::Production),
             enforce_assertions: matches!(mode, Mode::Production),
+            proof_records_dir: proof_records.map(String::from),
             ..Default::default()
         },
         observability: ObservabilityConfig {
@@ -78,7 +80,7 @@ pub async fn run(
         },
         routing: vec![],
         limits: Default::default(),
-        closegate: None,
+        ..Default::default()
     };
 
     // Create proxy state with traffic recording

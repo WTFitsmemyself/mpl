@@ -87,6 +87,20 @@ header the agent sends to mpl is not passed on to closegate. Use
 gateway, a sidecar per agent) sets the header and the agent cannot. Otherwise
 run one mpl per agent identity with `actor_id`.
 
+The same actor source is shared with the other integrations, so the
+[proof record](regulog-proof-records.md) of a call names the same actor as the
+gate. You can set it once at the top level of the proxy config instead of under
+`closegate:`:
+
+```yaml
+actor:
+  id: llm:erp-agent              # used when header_from is unset or the header is missing
+  # header_from: X-MPL-Actor-Id  # only if your deployment sets it, not the agent
+```
+
+If `closegate.actor_id` or `closegate.actor_header_from` is set, that pair is
+used instead of the top-level `actor:` block, for the gate and the record alike.
+
 The request mpl sends mirrors the hook's:
 
 ```json
@@ -106,7 +120,9 @@ Each gated call adds an event to the QoM event log (`/_mpl/qom/events` and
 field: decision, who decided (`closegate` or `mpl`), tool name, actor, reason,
 rule source, audit id and request id. The audit row itself lives in closegate's
 append-only audit log. On a forwarded call the same record rides on the
-response extensions for the interaction record.
+response extensions. When [proof records](regulog-proof-records.md) are on,
+the decision is also written to the call's record (`verdict.closegate`), for
+forwarded and blocked calls alike.
 
 ## Compose example
 

@@ -65,7 +65,7 @@ async fn start_mpl_proxy(
         },
         routing: vec![],
         limits: Default::default(),
-        closegate: None,
+        ..Default::default()
     };
 
     let state = Arc::new(ProxyState::new(config).await.unwrap());

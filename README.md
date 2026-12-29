@@ -358,7 +358,7 @@ mpl is maintained by [Esploro](https://www.esploro.group), which does evidence-f
 
 Thank you to everyone who has contributed:
 
-<!-- avatars: <img src= entries go on this line -->
+<!-- avatars: <img src= entries go on this line --><a href="https://github.com/WTFitsmemyself" title="WTFitsmemyself"><img src="https://github.com/WTFitsmemyself.png?size=96" width="48" height="48" alt="WTFitsmemyself"></a>
 
 Want to join them? Pick a [good first issue](https://github.com/esploro-group/mpl/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee), comment to claim it, and read [AGENTS.md](AGENTS.md).
 Your merged work also counts toward **[Esploro talent](https://github.com/esploro-group/talent)**, the hub where organisations find and hire people who have shipped esploro-group projects.

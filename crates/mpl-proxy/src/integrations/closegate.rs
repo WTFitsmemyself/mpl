@@ -53,6 +53,8 @@ pub struct ClosegateConfig {
 
     /// Actor sent as `X-Actor-Id` when `actor_header_from` is unset or the
     /// header is missing. Must be an `llm:` actor, e.g. `llm:erp-agent`.
+    /// When neither this nor `actor_header_from` is set, the top-level `actor`
+    /// section is used (see `integrations::actor`).
     #[serde(default)]
     pub actor_id: Option<String>,
 
@@ -252,16 +254,17 @@ impl ClosegateGate {
         }
     }
 
+    /// The actor source this gate uses (shared with the proof record).
+    pub fn actor_source(&self) -> super::actor::ActorConfig {
+        super::actor::ActorConfig {
+            id: self.config.actor_id.clone(),
+            header_from: self.config.actor_header_from.clone(),
+        }
+    }
+
     /// Resolve the actor from the configured header or value. Never from the body.
-    fn actor(&self, headers: &HeaderMap) -> Option<String> {
-        let from_header = self.config.actor_header_from.as_ref().and_then(|name| {
-            headers
-                .get(name.as_str())
-                .and_then(|v| v.to_str().ok())
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        });
-        from_header.or_else(|| self.config.actor_id.clone())
+    pub fn actor(&self, headers: &HeaderMap) -> Option<String> {
+        self.actor_source().resolve(headers)
     }
 
     /// Gate one parsed request body. `payload` is `Value::Null` for a body that is not JSON.
@@ -534,14 +537,15 @@ impl ClosegateGate {
 /// Gate a request if a gate is configured, and log the decision to the QoM event log.
 ///
 /// `Ok(outcome)` means forward (the outcome is empty when nothing was gated);
-/// `Err(response)` means return that response and do not forward.
+/// `Err(boxed (outcome, response))` means return that response and do not forward;
+/// the outcome carries the blocking decision for the proof record.
 pub async fn apply(
     gate: Option<&ClosegateGate>,
     qom: &QomRecorder,
     stype: &str,
     headers: &HeaderMap,
     payload: &Value,
-) -> Result<super::GateOutcome, Response<Body>> {
+) -> Result<super::GateOutcome, Box<(super::GateOutcome, Response<Body>)>> {
     let Some(gate) = gate else {
         return Ok(super::GateOutcome::default());
     };
@@ -561,13 +565,16 @@ pub async fn apply(
     );
     event.gate = Some(super::GateOutcome {
         closegate: Some(decision.clone()),
+        ..Default::default()
     });
     qom.record_event(event).await;
+    let outcome = super::GateOutcome {
+        closegate: Some(decision),
+        ..Default::default()
+    };
     match blocked {
-        Some(response) => Err(response),
-        None => Ok(super::GateOutcome {
-            closegate: Some(decision),
-        }),
+        Some(response) => Err(Box::new((outcome, response))),
+        None => Ok(outcome),
     }
 }
 
@@ -590,7 +597,7 @@ enum Found<'a> {
 }
 
 /// The JSON-RPC message itself, or the payload of an MPL envelope that wraps one.
-fn message_of(value: &Value) -> &Value {
+pub(crate) fn message_of(value: &Value) -> &Value {
     match value.get("payload") {
         Some(inner) if value.get("method").is_none() && inner.get("method").is_some() => inner,
         _ => value,

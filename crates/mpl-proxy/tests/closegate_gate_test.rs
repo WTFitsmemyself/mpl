@@ -160,6 +160,7 @@ async fn start_proxy(
         routing: vec![],
         limits: Default::default(),
         closegate,
+        ..Default::default()
     };
     let state = Arc::new(
         ProxyState::with_options(config, Some(data_dir.to_str().unwrap()), false)
