@@ -133,8 +133,13 @@ pub struct ProxyState {
     /// Counter for generating callback IDs
     toc_counter: std::sync::atomic::AtomicU64,
 
+    /// closegate tool-call gate, when configured
+    pub closegate: Option<Arc<crate::integrations::closegate::ClosegateGate>>,
     /// regulog proof record writer (`None` unless `mpl.proof_records_dir` is set)
     pub proof_recorder: Option<ProofRecorder>,
+
+    /// Actor source shared by closegate and proof records
+    pub actor: crate::integrations::actor::ActorConfig,
 }
 
 impl ProxyState {
@@ -155,6 +160,22 @@ impl ProxyState {
             .timeout(config.transport.request_timeout())
             .pool_idle_timeout(config.transport.idle_timeout())
             .build()?;
+
+        // One actor source for every integration (closegate's own pair, else `actor:`).
+        let actor = crate::integrations::actor::effective(&config);
+
+        // closegate tool-call gate: a bad config stops the proxy rather than failing open.
+        let closegate = match &config.closegate {
+            Some(cfg) => {
+                let mut cfg = cfg.clone();
+                cfg.actor_id = actor.id.clone();
+                cfg.actor_header_from = actor.header_from.clone();
+                Some(Arc::new(
+                    crate::integrations::closegate::ClosegateGate::from_config(&cfg)?,
+                ))
+            }
+            None => None,
+        };
 
         let mut validator = SchemaValidator::new();
         let mut assertions_map: HashMap<String, AssertionSet> = HashMap::new();
@@ -229,7 +250,9 @@ impl ProxyState {
             pending_toc: Arc::new(RwLock::new(HashMap::new())),
             completed_toc: Arc::new(RwLock::new(HashMap::new())),
             toc_counter: std::sync::atomic::AtomicU64::new(0),
+            closegate,
             proof_recorder,
+            actor,
         })
     }
 
@@ -822,6 +845,7 @@ impl ProxyState {
                     &headers,
                     Some(&result),
                     None,
+                    None,
                 ) {
                     return Ok(resp);
                 }
@@ -839,6 +863,33 @@ impl ProxyState {
             Some(result)
         } else {
             None
+        };
+
+        // closegate tool-call gate: a gated tools/call is forwarded only on "allow".
+        let gate_outcome = match crate::integrations::closegate::apply(
+            self.closegate.as_deref(),
+            &self.qom_recorder,
+            &stype,
+            &headers,
+            &payload,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err((outcome, blocked)) => {
+                // A call the gate blocked still gets its proof record.
+                if let Some(resp) = self.persist_proof_record(
+                    &payload,
+                    envelope.as_ref(),
+                    &headers,
+                    validation_result.as_ref(),
+                    Some(&outcome),
+                    None,
+                ) {
+                    return Ok(resp);
+                }
+                return Ok(blocked);
+            }
         };
 
         // Build upstream request
@@ -867,6 +918,7 @@ impl ProxyState {
             envelope.as_ref(),
             &headers,
             validation_result.as_ref(),
+            Some(&gate_outcome),
             Some(outcome),
         ) {
             return Ok(resp);
@@ -907,6 +959,10 @@ impl ProxyState {
                 HEADER_QOM_RESULT,
                 if result.qom_passed { "pass" } else { "fail" },
             );
+        }
+
+        if !gate_outcome.is_empty() {
+            response = response.extension(gate_outcome);
         }
 
         Ok(response.body(Body::from(body))?)

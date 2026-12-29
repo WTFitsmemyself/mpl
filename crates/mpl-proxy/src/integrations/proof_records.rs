@@ -5,6 +5,11 @@
 //! (regulog's `write_proof` layout). Each file can be checked with
 //! `mpl verify-record` or `regulog verify-record`. Off by default.
 //!
+//! `inputs.actor` comes from the shared actor source ([`super::actor`]), the
+//! same one the closegate gate sends as `X-Actor-Id`. `verdict.closegate` holds
+//! the gate's decision ([`super::GateOutcome`]) for gated calls, forwarded or
+//! blocked.
+//!
 //! Fails closed: if the directory cannot be created the proxy does not start, and
 //! if a record cannot be written the client gets an `E-PROOF-RECORD` error instead
 //! of the tool result.
@@ -23,11 +28,10 @@ use mpl_core::proof_record::{
     write_proof, ContractResult, InteractionInputs, InteractionVerdict, PROOF_ID_PREFIX,
 };
 
+use super::closegate::ClosegateDecision;
+use super::GateOutcome;
 use crate::config::{ProxyConfig, ProxyMode};
 use crate::proxy::{ProxyState, ValidationResult};
-
-/// Header naming who made the call (an agent or user id); written as `inputs.actor`.
-pub const HEADER_ACTOR: &str = "X-MPL-Actor";
 
 /// Error code returned when a configured record cannot be written.
 pub const E_PROOF_RECORD: &str = "E-PROOF-RECORD";
@@ -80,8 +84,9 @@ impl ProofRecorder {
     pub fn record_tool_call(
         &self,
         rpc: &Value,
-        headers: &HeaderMap,
+        actor: Option<String>,
         validation: Option<&ValidationResult>,
+        gate: Option<&GateOutcome>,
         upstream: Option<UpstreamOutcome<'_>>,
     ) -> anyhow::Result<Option<PathBuf>> {
         if rpc.get("method").and_then(Value::as_str) != Some("tools/call") {
@@ -97,10 +102,7 @@ impl ProofRecorder {
                 .unwrap_or_default()
                 .to_string(),
             server: self.server.clone(),
-            actor: headers
-                .get(HEADER_ACTOR)
-                .and_then(|v| v.to_str().ok())
-                .map(String::from),
+            actor,
             request_id: rpc.get("id").cloned(),
             arguments: params.get("arguments").cloned().unwrap_or(json!({})),
             // Filled by the regulus redaction step once it lands.
@@ -136,8 +138,10 @@ impl ProofRecorder {
             forwarded: upstream.is_some(),
             upstream_status: upstream.as_ref().map(|u| u.status),
             response_sha256: upstream.as_ref().map(|u| response_sha256(u.body)),
-            // Filled by the closegate and regulus integrations once they land.
-            closegate: None,
+            closegate: gate
+                .and_then(|g| g.closegate.as_ref())
+                .map(closegate_verdict),
+            // Filled by the regulus integration once it lands.
             regulus: None,
         };
         let mut record = interaction_record(
@@ -151,6 +155,21 @@ impl ProofRecorder {
         debug!("Wrote proof record {}", path.display());
         Ok(Some(path))
     }
+}
+
+/// `verdict.closegate`: the gate's decision with a fixed set of fields (nulls
+/// included), so every record has the same shape. `decided_by` is `mpl` when mpl
+/// blocked the call on its own (gate unreachable, bad answer, no actor).
+fn closegate_verdict(d: &ClosegateDecision) -> Value {
+    json!({
+        "decision": d.decision,
+        "decided_by": d.decided_by,
+        "reason": d.reason,
+        "rule_source": d.rule_source,
+        "audit_id": d.audit_id,
+        "request_id": d.request_id,
+        "tool_name": d.tool_name,
+    })
 }
 
 /// SHA-256 of the canonical JSON of a response body, or of its bytes if it is not JSON.
@@ -214,6 +233,7 @@ impl ProxyState {
         envelope: Option<&MplEnvelope>,
         headers: &HeaderMap,
         validation: Option<&ValidationResult>,
+        gate: Option<&GateOutcome>,
         upstream: Option<UpstreamOutcome<'_>>,
     ) -> Option<Response<Body>> {
         let recorder = self.proof_recorder.as_ref()?;
@@ -222,7 +242,8 @@ impl ProxyState {
             Some(env) if payload.get("method").is_none() => &env.payload,
             _ => payload,
         };
-        match recorder.record_tool_call(rpc, headers, validation, upstream) {
+        let actor = self.actor.resolve(headers);
+        match recorder.record_tool_call(rpc, actor, validation, gate, upstream) {
             Ok(_) => None,
             Err(e) => {
                 error!("Failed to write proof record: {e}");

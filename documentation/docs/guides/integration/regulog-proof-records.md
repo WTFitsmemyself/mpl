@@ -66,7 +66,7 @@ methods (`tools/list`, `initialize`, ...) do not produce records.
     "method": "tools/call",
     "tool": "place_order",
     "server": "broker-mcp:8080",
-    "actor": "agent:desk-1",
+    "actor": "llm:desk-1",
     "request_id": 7,
     "arguments_sha256": "123e9b8e…",
     "arguments_semantic_hash": "b3:f5718e34…",
@@ -80,7 +80,9 @@ methods (`tools/list`, `initialize`, ...) do not produce records.
     "forwarded": true,
     "upstream_status": 200,
     "response_sha256": "9c1f…",
-    "closegate": null,
+    "closegate": {"decision": "allow", "decided_by": "closegate", "reason": "READ_ONLY_TOOL",
+                  "rule_source": "map#/tools/read_*", "audit_id": 11, "request_id": null,
+                  "tool_name": "place_order"},
     "regulus": null
   },
   "rule_pack_digests": {"mpl.contracts": "4be0…"},
@@ -92,16 +94,27 @@ methods (`tools/list`, `initialize`, ...) do not produce records.
   SHA-256 of the arguments' canonical JSON (the same rule as the record hash, below),
   so anyone holding the original arguments can recompute it.
   `arguments_semantic_hash` is MPL's BLAKE3 semantic hash of the same arguments.
-- **`actor`** comes from the `X-MPL-Actor` request header, if the agent sends one.
+- **`actor`** comes from the proxy's single actor source, the same one the
+  closegate gate sends as `X-Actor-Id`: the top-level `actor:` config (`id`, or
+  a `header_from` header your deployment sets), or `closegate.actor_id` /
+  `closegate.actor_header_from` when those are set. It is never taken from the
+  tool arguments, so the record and the gate always name the same actor. It is
+  null when no actor source is configured.
 - **`contract`** is MPL's schema and QoM result. `checked` is false when the call
   carried no SType, so nothing was validated.
 - **QoM scores are integer basis points** (`0.9512` is written as `9512`), so no
   float enters the record from MPL itself. See [Floats](#floats).
-- **`forwarded`** is false when strict mode blocked the call; `upstream_status` and
-  `response_sha256` are then null.
-- **`closegate`, `regulus`, `redacted_arguments`** are slots for the tool-call
-  gate, the policy check and argument redaction. They stay null until those
-  integrations fill them.
+- **`forwarded`** is false when strict mode or the closegate gate blocked the
+  call; `upstream_status` and `response_sha256` are then null.
+- **`closegate`** is the [closegate gate](closegate.md)'s decision for a gated
+  call: `decision` (`allow`, `deny`, `requires_human_approval`), `decided_by`
+  (`closegate`, or `mpl` when mpl blocked the call itself, for example because the
+  gate was unreachable), `reason`, `rule_source`, `audit_id` (the row in
+  closegate's audit log), `request_id` (for approvals) and `tool_name`. Calls the
+  gate blocks get a record too, with `forwarded: false`. It is null when the call
+  was not gated.
+- **`regulus`, `redacted_arguments`** are slots for the policy check and
+  argument redaction. They stay null until that integration fills them.
 - **`rule_pack_digests["mpl.contracts"]`** is a digest of the contract set in force:
   the SHA-256 of the canonical JSON of every file under `registry/stypes` (by path),
   plus the mode, required profile and enforcement switches.

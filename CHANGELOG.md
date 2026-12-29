@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Moved to esploro-group.** The repository now lives at
+  github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
+  moves to docs.esploro.group/mpl and the website to mpl.esploro.group.
+- **README rewritten finance-first**: a plain-language lead, how mpl fits with
+  closegate, regulus and regulog (#32, #33, #34), honest limits, and install
+  instructions that work today (from source; the SDKs are not on registries yet).
+- **Documentation theme** uses the Esploro palette and serif headings.
+- **CLI reference install section** now gives the Cargo install that works,
+  instead of Homebrew, Go and release-binary routes that do not exist.
+
 ### Fixed
 - **JSON Schema dialect mismatch.** The registry, README and documentation all
   declare JSON Schema 2020-12, but `SchemaValidator` called
@@ -30,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **closegate tool-call gate in the proxy.** With a `closegate:` section in the
+  proxy config, mpl asks closegate's `POST /gate/tool-call` before forwarding a
+  matching MCP `tools/call`, and forwards it only on `allow`. `deny` and
+  `requires_human_approval` come back as an MCP tool result with
+  `isError: true`, in the wording of closegate's own hook (rule text, audit row,
+  request id and the approve-then-retry-once instruction). It fails closed:
+  closegate unreachable, a timeout, a non-2xx answer, an unreadable body or an
+  unknown decision all block the call. The actor is sent in `X-Actor-Id` from
+  the config or a deployment-set header, never from tool arguments. Each
+  decision is added to the QoM event log. Off unless configured. See
+  "Gate MCP tool calls with closegate" in the guides.
 - **regulog proof records (#32).** `mpl_core::proof_record` builds, writes and
   verifies records in regulog's proof-record format, byte-for-byte compatible
   with regulog's Python `canonical_json` / `record_sha256` (own JSON parser and
@@ -41,7 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixtures written by regulog's own `write_proof` live in
   `crates/mpl-protocol/tests/fixtures/regulog/` with the script that made them,
   and a new CI job checks Rust-written records with regulog's `verify_record`.
-  The BLAKE3 semantic hash is unchanged.
+  The BLAKE3 semantic hash is unchanged. Records carry the closegate gate's
+  decision (`verdict.closegate`: decision, decided_by, reason, rule_source,
+  audit_id, request_id), including for calls the gate blocks.
+- **One actor source for every integration.** A new top-level `actor:` config
+  (`id`, `header_from`) is used by the closegate gate and the proof record alike,
+  through `integrations::actor`. `closegate.actor_id` / `actor_header_from` still
+  work and take precedence as a pair. The actor is never taken from tool
+  arguments.
 - `crates/mpl-protocol/tests/registry_dialect_test.rs`: walks the real
   `registry/` tree and asserts every schema document compiles through
   `SchemaValidator`, and that none declares an unsupported JSON Schema dialect.

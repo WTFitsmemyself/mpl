@@ -19,6 +19,15 @@ pub struct ProxyConfig {
     pub routing: Vec<RouteConfig>,
     #[serde(default)]
     pub limits: ResourceLimits,
+    /// closegate tool-call gate; off when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closegate: Option<crate::integrations::closegate::ClosegateConfig>,
+    /// Who tool calls are made by, for every integration (see `integrations::actor`).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::integrations::actor::ActorConfig::is_empty"
+    )]
+    pub actor: crate::integrations::actor::ActorConfig,
 }
 
 impl ProxyConfig {
@@ -258,7 +267,7 @@ pub struct MplConfig {
 }
 
 fn default_registry() -> String {
-    "https://github.com/tokenshore/mpl/raw/main/registry".to_string()
+    "https://github.com/esploro-group/mpl/raw/main/registry".to_string()
 }
 
 fn default_true() -> bool {
