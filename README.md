@@ -232,24 +232,39 @@ curl http://localhost:9443/health  # {"status": "healthy"}
 
 ### Kubernetes
 
-Each release publishes the proxy image the chart expects — multi-arch
-(`linux/amd64`, `linux/arm64`), non-root, with an SBOM and provenance — so
-`helm install` needs no local build:
+The chart runs the proxy as UID 1000 with `readOnlyRootFilesystem: true`, so the
+image has to be one that meets it. Nothing is published to a registry by this
+project: build the image and push it to wherever you pull images from.
+
+```bash
+docker build -t mpl-proxy .                          # multi-stage; runs as 1000
+docker tag mpl-proxy registry.example.com/mpl-proxy:0.1.2
+docker push registry.example.com/mpl-proxy:0.1.2
+```
+
+Then point the chart at that image, because its default `image.repository` is a
+placeholder:
 
 ```bash
 helm install mpl-proxy ./helm/mpl-proxy \
+  --set image.repository=registry.example.com/mpl-proxy \
+  --set image.tag=0.1.2 \
   --set transport.upstream=my-mcp-server:8080
-
-kubectl rollout status deploy/mpl-proxy
 ```
 
-The chart runs it as UID 1000 with `readOnlyRootFilesystem: true`; QoM history
-is written to an `emptyDir` mounted at `/app/.mpl`, so nothing touches the image
-layer. To check the image on its own:
+QoM history is written under `/app/.mpl`, which the chart mounts as an
+`emptyDir` so the write survives a read-only root filesystem.
+
+**Upgrading from an image built before this change:** that image ran as root, so
+a data volume it wrote is owned by root and the non-root process cannot write to
+it. Once, before upgrading:
 
 ```bash
-docker run --rm ghcr.io/esploro-group/mpl-proxy:0.1.2 --help
+kubectl run fix-perms --rm -it --image=busybox --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":YOUR_CLAIM}}],"containers":[{"name":"f","image":"busybox","command":["chown","-R","1000:1000","/app/.mpl"],"volumeMounts":[{"name":"d","mountPath":"/app/.mpl"}]}]}}'
 ```
+
+Or let the new `emptyDir` start empty and lose the history, which is the default
+for a fresh install.
 
 ---
 

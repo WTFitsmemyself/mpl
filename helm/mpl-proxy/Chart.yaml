@@ -2,8 +2,8 @@ apiVersion: v2
 name: mpl-proxy
 description: MPL Sidecar Proxy for MCP/A2A traffic
 type: application
-version: 0.1.2
-appVersion: "0.1.2"
+version: 0.1.0
+appVersion: "0.1.0"
 
 keywords:
   - mpl

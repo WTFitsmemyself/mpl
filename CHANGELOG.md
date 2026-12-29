@@ -47,12 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
-- **A published, non-root proxy image.** Each release now builds `linux/amd64` and
-  `linux/arm64` and pushes `ghcr.io/esploro-group/mpl-proxy:<version>` and `:latest` with an
-  SBOM and provenance, which is the image the Helm chart already expects. The image itself
-  gains the UID 1000 user the chart's `runAsNonRoot` needs and a `/app/.mpl` data directory
-  the chart mounts as an `emptyDir`, so `readOnlyRootFilesystem: true` works and QoM history
-  survives a restart of nothing but the pod (#21).
+- **The proxy image runs as non-root, and the chart gives it a writable data directory.** The
+  `Dockerfile` creates the UID 1000 user the chart's `runAsNonRoot` needs, owns `/app` and a
+  `/app/.mpl` data directory, and ends with `USER 1000`; the chart mounts an `emptyDir` there so
+  QoM history is writable while the root filesystem is read-only. Nothing is published to a
+  registry: build the image and set `image.repository` (see the README). **Upgrading:** a data
+  volume written by the old, root image is owned by root — `chown -R 1000:1000` it once, or start
+  with an empty volume, before upgrading, or the non-root process cannot write its history (#21).
 - **CI: TypeScript SDK job.** `npm ci`, `npm run typecheck`, `npm test` and
   `npm run build` on Node 18 and 20, as a matrix, with npm downloads cached
   from `typescript/package-lock.json`, so a change in `typescript/` is caught
