@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TypeScript SDK validated 2020-12 schemas as draft-07.** `schema-validator.ts`
   imported Ajv's default export, which is the draft-07 class. It now uses
   `ajv/dist/2020` with `validateFormats: true`, matching the Rust core.
+- **The TypeScript SDK type-checks again.** `MplError` takes `(code, message)`,
+  but `client.ts` passed a message only in three places, so `tsup --dts` could
+  not build and failures surfaced at runtime as an error with no message. All
+  three calls now pass `E-MPL-UNKNOWN`, the default the Python SDK uses. The
+  twelve unrelated type errors that also blocked `npm run build` are cleared
+  ([#5](https://github.com/esploro-group/mpl/issues/5)).
 
 
 ### Added
