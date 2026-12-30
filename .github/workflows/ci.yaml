@@ -103,7 +103,13 @@ jobs:
         working-directory: typescript
         run: npm run typecheck
 
+      # vitest 4 is a dev-only runner and its bundler imports
+      # node:util.styleText, which Node 18 does not have (it arrived in 20.12).
+      # The shipped SDK still runs on 18, which is what engines.node means, so
+      # install, type-check and build stay in the matrix and only the runner is
+      # skipped there.
       - name: Test
+        if: matrix.node != '18'
         working-directory: typescript
         run: npm test
 
