@@ -76,3 +76,4 @@ rmcp.workspace = true
 schemars.workspace = true
 hyper-util.workspace = true
 a2a-rs.workspace = true
+async-trait = "0.1"

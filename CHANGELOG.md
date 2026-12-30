@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mpl_qom_audit_write_failures_total` Prometheus counter ([#23](https://github.com/esploro-group/mpl/issues/23)).
 
 ### Changed
-- **Integration tests run against the current MCP Rust SDK (rmcp 3.x).** The MCP tests were
-  pinned to rmcp 0.8, which `.cargo/audit.toml` ignored two advisories for; they now run against
-  3.17.1 with their assertions unchanged, and those two ignores are gone. The A2A tests stay on
-  a2a-rs 0.1: 0.13 would clear the five remaining ignores but removed `DefaultRequestProcessor`
-  and rebuilt the server around ports, so that test needs rewriting rather than repointing (#53).
+- **Integration tests run against the current MCP and A2A Rust SDKs, and `.cargo/audit.toml`
+  suppresses nothing.** The MCP tests were pinned to rmcp 0.8 and the A2A tests to a2a-rs 0.1;
+  they now run against rmcp 3.17.1 and a2a-rs 0.13 with their assertions unchanged. 0.13 has no
+  `DefaultRequestProcessor`, so the A2A test agent is now a `Responder` behind
+  `ResponderMessageHandler`, and its echo waits rather than completing at once — 0.13 refuses a
+  message or a cancel for a task that has already finished. a2a-rs 0.13 uses reqwest 0.13 and
+  rustls 0.23, which retires the reqwest 0.11 chain entirely: every previous ignore is gone and
+  `cargo audit` passes with an empty list, leaving only four upstream "unmaintained" warnings that
+  do not fail the build (#53).
 - **Moved to esploro-group.** The repository now lives at
   github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
   moves to docs.esploro.group/mpl and the website to mpl.esploro.group.

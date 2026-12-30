@@ -3,15 +3,13 @@
 //! Tests the MPL proxy with actual A2A protocol implementation,
 //! including MPL envelope wrapping, schema validation, and QoM enforcement.
 
-use a2a_rs::{
-    adapter::{
-        business::DefaultMessageHandler, storage::InMemoryTaskStorage, DefaultRequestProcessor,
-        SimpleAgentInfo,
-    },
-    domain::{Message, TaskState},
-    services::AsyncA2AClient,
-    HttpClient, HttpServer,
+use a2a_rs::adapter::business::{EchoResponder, Responder, ResponderMessageHandler};
+use a2a_rs::adapter::{
+    ConnectRpcAdapter, HttpClient, HttpServer, InMemoryStreamingHandler, InMemoryTaskStorage,
+    SimpleAgentInfo,
 };
+use a2a_rs::domain::{A2AError, Message, SendCompletion, Task, TaskState};
+use a2a_rs::Transport;
 use mpl_core::prelude::*;
 use std::net::TcpListener;
 use uuid::Uuid;
@@ -20,6 +18,25 @@ use uuid::Uuid;
 fn get_available_port() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.local_addr().unwrap().port()
+}
+
+/// An echo agent that takes its time, so a task is still working when the
+/// client gets it back — 0.13 refuses a message or a cancel for a task that has
+/// already finished, which the 0.1 default handler never reached because it
+/// never completed one.
+struct SlowEcho;
+
+#[async_trait::async_trait]
+impl Responder for SlowEcho {
+    async fn respond(
+        &self,
+        message: &Message,
+        task: &Task,
+    ) -> std::result::Result<(Message, TaskState), A2AError> {
+        // the prelude's Result is mpl's one-arg alias
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        EchoResponder.respond(message, task).await
+    }
 }
 
 /// Create a test message with auto-generated ID
@@ -31,41 +48,38 @@ fn test_message(text: &str) -> Message {
 mod tests {
     use super::*;
 
-    /// Helper to create a test server
-    fn create_test_server(
-        port: u16,
-    ) -> HttpServer<
-        DefaultRequestProcessor<
-            DefaultMessageHandler<InMemoryTaskStorage>,
-            InMemoryTaskStorage,
-            InMemoryTaskStorage,
-        >,
-        SimpleAgentInfo,
-    > {
-        let agent_info = SimpleAgentInfo::new("test-a2a-agent".to_string(), "1.0.0".to_string());
-
-        // InMemoryTaskStorage implements both AsyncTaskManager and AsyncNotificationManager
-        let task_storage = InMemoryTaskStorage::new();
-
-        // DefaultMessageHandler needs a task manager
-        let message_handler = DefaultMessageHandler::new(task_storage.clone());
-
-        // DefaultRequestProcessor takes: message_handler, task_manager, notification_manager
-        // InMemoryTaskStorage can be used for both task_manager and notification_manager
+    /// Start a test agent and return the handle that stops it.
+    ///
+    /// 0.13 has no default request processor: an agent is a `Responder` behind
+    /// `ResponderMessageHandler`, and `EchoResponder` is the echo-and-complete
+    /// behaviour the old default handler gave.
+    fn start_test_server(port: u16) -> tokio::task::JoinHandle<()> {
+        let storage = InMemoryTaskStorage::new();
+        let streaming = InMemoryStreamingHandler::new();
+        let handler = ResponderMessageHandler::new(
+            storage.clone(),
+            streaming.clone(),
+            storage.push_notifier(),
+            SlowEcho,
+        );
+        let card = SimpleAgentInfo::new(
+            "test-a2a-agent".to_string(),
+            format!("http://127.0.0.1:{port}"),
+        )
+        .with_streaming();
         let processor =
-            DefaultRequestProcessor::new(message_handler, task_storage.clone(), task_storage);
-
-        HttpServer::new(processor, agent_info, format!("127.0.0.1:{}", port))
+            ConnectRpcAdapter::new(handler, storage.clone(), storage.clone(), card.clone())
+                .with_streaming_handler(streaming);
+        let server = HttpServer::new(processor, card, format!("127.0.0.1:{port}"));
+        tokio::spawn(async move {
+            server.start().await.ok();
+        })
     }
 
     #[tokio::test]
     async fn test_a2a_send_message_and_create_task() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -76,7 +90,13 @@ mod tests {
         let task_id = "task-001";
 
         let task = client
-            .send_task_message(task_id, &message, None, None)
+            .send_task_message(
+                Some(task_id),
+                &message,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -89,11 +109,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_get_task() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -104,7 +120,13 @@ mod tests {
         let task_id = "get-task-001";
 
         client
-            .send_task_message(task_id, &message, None, None)
+            .send_task_message(
+                Some(task_id),
+                &message,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -120,11 +142,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_cancel_task() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -135,7 +153,13 @@ mod tests {
         let task_id = "cancel-task-001";
 
         client
-            .send_task_message(task_id, &message, None, None)
+            .send_task_message(
+                Some(task_id),
+                &message,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -143,7 +167,9 @@ mod tests {
         let cancelled = client.cancel_task(task_id).await.unwrap();
 
         // Verify cancelled state (note: American spelling in the enum)
-        assert!(matches!(cancelled.status.state, TaskState::Canceled));
+        // 0.13 keeps `state` as `EnumValue<TaskState>`, which compares to the plain
+        // variant; `matches!` needs a pattern, so compare instead.
+        assert_eq!(cancelled.status.state, TaskState::Canceled);
 
         server_handle.abort();
     }
@@ -151,11 +177,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_multiple_tasks() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -167,7 +189,13 @@ mod tests {
             let task_id = format!("multi-task-{}", i);
 
             let task = client
-                .send_task_message(&task_id, &message, None, None)
+                .send_task_message(
+                    Some(task_id.as_str()),
+                    &message,
+                    None,
+                    None,
+                    SendCompletion::WhenCreated,
+                )
                 .await
                 .unwrap();
 
@@ -187,11 +215,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_task_with_context() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -202,7 +226,13 @@ mod tests {
         let task_id = "context-task-001";
 
         let task = client
-            .send_task_message(task_id, &message, None, None)
+            .send_task_message(
+                Some(task_id),
+                &message,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -212,7 +242,13 @@ mod tests {
         let followup = test_message("Add receipt for $25 taxi");
 
         let updated_task = client
-            .send_task_message(task_id, &followup, None, None)
+            .send_task_message(
+                Some(task_id),
+                &followup,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -225,11 +261,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_concurrent_clients() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -244,12 +276,24 @@ mod tests {
         let msg2 = test_message("Client 2 task");
 
         let task1 = client1
-            .send_task_message("client1-task", &msg1, None, None)
+            .send_task_message(
+                Some("client1-task"),
+                &msg1,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
         let task2 = client2
-            .send_task_message("client2-task", &msg2, None, None)
+            .send_task_message(
+                Some("client2-task"),
+                &msg2,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
@@ -269,11 +313,7 @@ mod tests {
     #[tokio::test]
     async fn test_a2a_task_states() {
         let port = get_available_port();
-        let server = create_test_server(port);
-
-        let server_handle = tokio::spawn(async move {
-            server.start().await.ok();
-        });
+        let server_handle = start_test_server(port);
 
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
@@ -284,14 +324,21 @@ mod tests {
         let task_id = "state-task-001";
 
         let task = client
-            .send_task_message(task_id, &message, None, None)
+            .send_task_message(
+                Some(task_id),
+                &message,
+                None,
+                None,
+                SendCompletion::WhenCreated,
+            )
             .await
             .unwrap();
 
         // New task should be in submitted or working state
         assert!(
-            matches!(task.status.state, TaskState::Submitted | TaskState::Working),
-            "Task should be in initial state"
+            task.status.state == TaskState::Submitted || task.status.state == TaskState::Working,
+            "Task should be in initial state, got {:?}",
+            task.status.state
         );
 
         server_handle.abort();

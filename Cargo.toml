@@ -62,7 +62,7 @@ rmcp = { version = "3", features = ["server", "client", "transport-io", "transpo
 schemars = "1.1"
 
 # A2A SDK
-a2a-rs = { version = "0.1", features = ["server", "client", "http-client", "http-server"] }
+a2a-rs = { version = "0.13", features = ["http-client", "http-server"] }
 
 # Hyper utilities
 hyper-util = { version = "0.1", features = ["tokio"] }

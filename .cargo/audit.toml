@@ -4,33 +4,16 @@
 # Format reference: https://docs.rs/cargo-audit/
 
 [advisories]
-ignore = [
-    # ---- rustls-webpki 0.101.7: transitive via reqwest 0.12 -> hyper-rustls -> rustls 0.22 ----
-    # Fixed by rustls 0.23 family. Waiting on reqwest/hyper-rustls bumps to land
-    # upstream; can revisit when reqwest 0.13 ships or when we drop the reqwest dep
-    # (it is only used by mpl-proxy for outbound calls). Practical exposure: cert
-    # name-constraint edge cases against attacker-controlled CAs.
-    "RUSTSEC-2026-0098",  # rustls-webpki URI name constraints incorrectly accepted
-    "RUSTSEC-2026-0099",  # rustls-webpki wildcard cert name constraints accepted
-    "RUSTSEC-2026-0104",  # rustls-webpki CRL parsing reachable panic
-
-    # ---- Unmaintained transitive deps (warnings, not exploits) ----
-    "RUSTSEC-2025-0119",  # number_prefix unmaintained (via indicatif via reqwest CLI)
-    "RUSTSEC-2024-0436",  # paste unmaintained (via clap derive macros)
-    "RUSTSEC-2025-0134",  # rustls-pemfile 1.x unmaintained (transitive via rustls 0.22)
-
-    # ---- Dev-dependencies only (mpl-proxy integration tests), never shipped ----
-    # a2a-rs 0.1 (-> reqwest 0.11 -> hyper-rustls 0.24 -> rustls 0.21, h2 0.3,
-    # webpki-roots 0.25) is pulled in only by
-    # crates/mpl-proxy/tests/a2a_integration_test.rs. `cargo tree -e normal,build`
-    # shows none of it in the mpl-proxy / mplx binaries. a2a-rs 0.13 would clear
-    # these, but it removed DefaultRequestProcessor and rebuilt the server around
-    # ports, so the test has to be rewritten rather than repointed; #53 left it at
-    # 0.1 for that reason. The two rmcp ignores are gone: the MCP tests run against
-    # rmcp 3.17.
-    "RUSTSEC-2026-0346",  # rustls 0.21 (via reqwest 0.11)
-    "RUSTSEC-2026-0349",  # rustls 0.21 (via reqwest 0.11)
-    "RUSTSEC-2026-0382",  # rustls-webpki 0.101 (via reqwest 0.11)
-    "RUSTSEC-2026-0381",  # webpki-roots 0.25 (via reqwest 0.11)
-    "RUSTSEC-2026-0258",  # h2 0.3 (via reqwest 0.11)
-]
+# Empty on purpose, and that is the point: nothing is suppressed any more.
+#
+# The dev-dependency test SDKs pinned the old TLS chain. rmcp is 3.17 and a2a-rs
+# is 0.13, which uses reqwest 0.13 and rustls 0.23, so reqwest 0.11 ->
+# hyper-rustls 0.24 -> rustls 0.21/h2 0.3/webpki-roots 0.25 is gone, and so is
+# reqwest 0.12's rustls 0.22 -> rustls-webpki 0.101. All thirteen previous
+# ignores were for crates that no longer appear in Cargo.lock.
+#
+# `cargo audit` still reports four *warnings* - chrono, number_prefix, paste and
+# unsafe-libyaml are unmaintained, with no fixed upgrade available. It exits 0
+# on those, and they are deliberately not silenced here: they track upstream and
+# are visible for #3.
+ignore = []
