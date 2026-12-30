@@ -35,6 +35,11 @@ def reply(ident, result):
     sys.stdout.flush()
 
 
+if VERDICT == "hang":
+    # Never answers, even the handshake: the gate must time out and kill us.
+    import time
+    time.sleep(120)
+
 for line in sys.stdin:
     line = line.strip()
     if not line:
@@ -60,6 +65,29 @@ for line in sys.stdin:
         args = (msg.get("params") or {}).get("arguments") or {}
         if args.get("pack") == "unreachable-pack":
             reply(ident, {"content": [], "isError": False})  # shape the gate must reject
+            continue
+        if VERDICT == "error":
+            # The text parses as a perfectly good *compliant* record, so only
+            # trusting isError over it keeps this from forwarding the call.
+            reply(
+                ident,
+                {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {
+                                    "verdict": "compliant",
+                                    "decision_id": "stub-error",
+                                    "findings": [],
+                                    "reasons": [],
+                                }
+                            ),
+                        }
+                    ],
+                    "isError": True,
+                },
+            )
             continue
         record = decision_record(args.get("facts") or {})
         reply(ident, {"content": [{"type": "text", "text": json.dumps(record)}], "isError": False})

@@ -31,7 +31,10 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+/// How much one carveout response may read from its MCP server.
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::Mutex;
 
@@ -515,6 +518,9 @@ impl Session {
     async fn spawn(config: &CarveoutConfig) -> Result<Self, &'static str> {
         let mut child = tokio::process::Command::new(&config.command)
             .args(&config.args)
+            // A dropped Session must not leave the child running: a carveout that
+            // hangs at start-up would otherwise leak one process per gated call.
+            .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -577,11 +583,18 @@ impl Session {
         let deadline = tokio::time::sleep(timeout);
         tokio::pin!(deadline);
         let mut line = String::new();
+        // Bound what one request may read, so a misbehaving server cannot grow
+        // this buffer without end. Far above any decision record.
+        let mut bounded = (&mut self.stdout).take(MAX_RESPONSE_BYTES);
         loop {
             tokio::select! {
                 _ = &mut deadline => return Err(local_reason::CARVEOUT_TIMEOUT),
-                read = self.stdout.read_line(&mut line) => {
+                read = bounded.read_line(&mut line) => {
                     match read {
+                        // Limit hit mid-line: not a decision record, not an EOF.
+                        Ok(0) if !line.is_empty() => {
+                            return Err(local_reason::CARVEOUT_BAD_ANSWER)
+                        }
                         Ok(0) => return Err(local_reason::CARVEOUT_UNREACHABLE), // EOF: server died
                         Ok(_) => {}
                         Err(_) => return Err(local_reason::CARVEOUT_UNREACHABLE),
@@ -628,6 +641,16 @@ impl Session {
                 timeout,
             )
             .await?;
+        // A tool-level error cannot be a decision record; say so instead of
+        // letting the text fall through to the unknown-verdict branch.
+        if result
+            .get("isError")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            tracing::warn!("carveout check_action returned isError: {result}");
+            return Err(local_reason::CARVEOUT_BAD_ANSWER);
+        }
         // MCP wraps a tool result in content items; carveout's `check_action`
         // returns the decision record as JSON text.
         let text = result

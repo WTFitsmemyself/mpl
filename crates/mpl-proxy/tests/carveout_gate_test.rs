@@ -178,6 +178,46 @@ async fn an_unreachable_server_blocks_and_mpl_takes_the_blame() {
 }
 
 #[tokio::test]
+async fn an_is_error_tool_result_blocks_with_a_bad_answer_reason() {
+    let gate = CarveoutGate::from_config(&config("error")).unwrap();
+    let meta = block_meta(
+        gate.check(&tool_call(json!({"customer_kind": "retail"})))
+            .await,
+    )
+    .await;
+    assert_eq!(meta["decision"], json!("block"));
+    assert_eq!(meta["decided_by"], json!("mpl"));
+    assert_eq!(meta["reason"], json!("CARVEOUT_BAD_ANSWER"));
+}
+
+#[tokio::test]
+async fn a_server_that_hangs_at_handshake_is_killed_not_orphaned() {
+    let mut cfg = config("hang");
+    cfg.timeout_ms = 300;
+    let gate = CarveoutGate::from_config(&cfg).unwrap();
+    // The handshake times out, so the gate refuses the call...
+    let meta = block_meta(
+        gate.check(&tool_call(json!({"customer_kind": "retail"})))
+            .await,
+    )
+    .await;
+    assert_eq!(meta["reason"], json!("CARVEOUT_TIMEOUT"));
+    // ...and the child it started is gone, not left running. `kill_on_drop` is
+    // what makes the second half true; the verdict in argv keeps this pgrep from
+    // matching the stub processes other tests start.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let out = std::process::Command::new("pgrep")
+        .args(["-f", "carveout_stub.py hang"])
+        .output()
+        .expect("pgrep");
+    assert!(
+        out.stdout.is_empty(),
+        "orphaned stub still running: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[tokio::test]
 async fn a_tool_no_pack_covers_is_not_gated() {
     let gate = CarveoutGate::from_config(&config("violation")).unwrap();
     let other = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
