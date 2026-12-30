@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Added
+- **carveout tool-call gate.** With a `carveout:` section in the proxy config, mpl runs
+  carveout's `check_action` over its MCP stdio server before forwarding a matching
+  `tools/call`: `compliant` forwards, `violation` returns an `isError` result naming the rule
+  ids and citations, `escalate` holds the call for a person, and an unreachable or unreadable
+  answer fails closed. The verdict, rule ids and `decision_id` are recorded in the interaction
+  record. carveout's packs are unreviewed drafts: a verdict is not legal advice (#43).
 - **CI: TypeScript SDK job.** `npm ci`, `npm run typecheck`, `npm test` and
   `npm run build` on Node 18 and 20, as a matrix, with npm downloads cached
   from `typescript/package-lock.json`, so a change in `typescript/` is caught

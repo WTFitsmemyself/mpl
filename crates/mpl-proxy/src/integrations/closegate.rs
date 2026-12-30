@@ -545,12 +545,14 @@ pub async fn apply(
     stype: &str,
     headers: &HeaderMap,
     payload: &Value,
+    mut base: super::GateOutcome,
 ) -> Result<super::GateOutcome, Box<(super::GateOutcome, Response<Body>)>> {
     let Some(gate) = gate else {
-        return Ok(super::GateOutcome::default());
+        // No closegate configured: an earlier gate's decisions still ride on the record.
+        return Ok(base);
     };
     let (decision, blocked) = match gate.check(headers, payload).await {
-        GateStep::NotGated => return Ok(super::GateOutcome::default()),
+        GateStep::NotGated => return Ok(base),
         GateStep::Forward(decision) => (decision, None),
         GateStep::Block(decision, response) => (decision, Some(response)),
     };
@@ -563,15 +565,10 @@ pub async fn apply(
             .then(|| format!("closegate {}: {}", decision.decision, decision.reason)),
         None,
     );
-    event.gate = Some(super::GateOutcome {
-        closegate: Some(decision.clone()),
-        ..Default::default()
-    });
+    base.closegate = Some(decision.clone());
+    event.gate = Some(base.clone());
     qom.record_event(event).await;
-    let outcome = super::GateOutcome {
-        closegate: Some(decision),
-        ..Default::default()
-    };
+    let outcome = base;
     match blocked {
         Some(response) => Err(Box::new((outcome, response))),
         None => Ok(outcome),
@@ -583,13 +580,13 @@ enum AskError {
     Other(&'static str, String),
 }
 
-struct ToolCallRef<'a> {
-    id: Option<&'a Value>,
-    name: Option<&'a str>,
-    arguments: Option<&'a Value>,
+pub(crate) struct ToolCallRef<'a> {
+    pub(crate) id: Option<&'a Value>,
+    pub(crate) name: Option<&'a str>,
+    pub(crate) arguments: Option<&'a Value>,
 }
 
-enum Found<'a> {
+pub(crate) enum Found<'a> {
     Nothing,
     Call(ToolCallRef<'a>),
     /// Tool names of every `tools/call` in a batch (`None` when a call has no name).
@@ -617,7 +614,7 @@ fn as_tool_call(value: &Value) -> Option<ToolCallRef<'_>> {
     })
 }
 
-fn find_tool_call(payload: &Value) -> Found<'_> {
+pub(crate) fn find_tool_call(payload: &Value) -> Found<'_> {
     let batch = match payload {
         Value::Array(items) => Some(items),
         other => match message_of(other) {

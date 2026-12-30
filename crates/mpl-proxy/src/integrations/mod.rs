@@ -8,6 +8,7 @@
 //! regulus audit event.
 
 pub mod actor;
+pub mod carveout;
 pub mod closegate;
 pub mod proof_records;
 pub mod regulus;
@@ -26,11 +27,14 @@ pub struct GateOutcome {
     /// regulus's decisions for the call, when regulus is configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regulus: Option<regulus::RegulusDecision>,
+    /// carveout's verdict for the call, when the carveout gate is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carveout: Option<carveout::CarveoutDecision>,
 }
 
 impl GateOutcome {
     /// True when no gate looked at this call.
     pub fn is_empty(&self) -> bool {
-        self.closegate.is_none() && self.regulus.is_none()
+        self.closegate.is_none() && self.regulus.is_none() && self.carveout.is_none()
     }
 }
