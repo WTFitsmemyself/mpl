@@ -58,7 +58,7 @@ pyo3 = { version = "0.29", features = ["extension-module"] }
 pretty_assertions = "1.4"
 
 # MCP SDK
-rmcp = { version = "0.8", features = ["server", "client", "transport-io", "transport-async-rw", "macros"] }
+rmcp = { version = "3", features = ["server", "client", "transport-io", "transport-async-rw", "macros"] }
 schemars = "1.1"
 
 # A2A SDK

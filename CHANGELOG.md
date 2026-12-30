@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Integration tests run against the current MCP Rust SDK (rmcp 3.x).** The MCP tests were
+  pinned to rmcp 0.8, which `.cargo/audit.toml` ignored two advisories for; they now run against
+  3.17.1 with their assertions unchanged, and those two ignores are gone. The A2A tests stay on
+  a2a-rs 0.1: 0.13 would clear the five remaining ignores but removed `DefaultRequestProcessor`
+  and rebuilt the server around ports, so that test needs rewriting rather than repointing (#53).
 - **Moved to esploro-group.** The repository now lives at
   github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
   moves to docs.esploro.group/mpl and the website to mpl.esploro.group.
@@ -53,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ids and citations, `escalate` holds the call for a person, and an unreachable or unreadable
   answer fails closed. The verdict, rule ids and `decision_id` are recorded in the interaction
   record. carveout's packs are unreviewed drafts: a verdict is not legal advice (#43).
+- **The proxy image runs as non-root, and the chart gives it a writable data directory.** The
+  `Dockerfile` creates the UID 1000 user the chart's `runAsNonRoot` needs, owns `/app` and a
+  `/app/.mpl` data directory, and ends with `USER 1000`; the chart mounts an `emptyDir` there so
+  QoM history is writable while the root filesystem is read-only. Nothing is published to a
+  registry: build the image and set `image.repository` (see the README). **Upgrading:** a data
+  volume written by the old, root image is owned by root — `chown -R 1000:1000` it once, or start
+  with an empty volume, before upgrading, or the non-root process cannot write its history (#21).
 - **CI: TypeScript SDK job.** `npm ci`, `npm run typecheck`, `npm test` and
   `npm run build` on Node 18 and 20, as a matrix, with npm downloads cached
   from `typescript/package-lock.json`, so a change in `typescript/` is caught

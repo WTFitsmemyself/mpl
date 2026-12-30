@@ -20,13 +20,14 @@ ignore = [
     "RUSTSEC-2025-0134",  # rustls-pemfile 1.x unmaintained (transitive via rustls 0.22)
 
     # ---- Dev-dependencies only (mpl-proxy integration tests), never shipped ----
-    # rmcp 0.8 and a2a-rs 0.1 (-> reqwest 0.11 -> hyper-rustls 0.24 -> rustls 0.21,
-    # h2 0.3, webpki-roots 0.25) are pulled in only by
-    # crates/mpl-proxy/tests/{rmcp,a2a}_integration_test.rs. `cargo tree -e normal,build`
-    # shows none of them in the mpl-proxy / mplx binaries. Remove these once the
-    # tests are ported to rmcp >= 1.4 and a2a-rs >= 0.12.
-    "RUSTSEC-2026-0189",  # rmcp < 1.4
-    "RUSTSEC-2026-0462",  # rmcp < 3.9
+    # a2a-rs 0.1 (-> reqwest 0.11 -> hyper-rustls 0.24 -> rustls 0.21, h2 0.3,
+    # webpki-roots 0.25) is pulled in only by
+    # crates/mpl-proxy/tests/a2a_integration_test.rs. `cargo tree -e normal,build`
+    # shows none of it in the mpl-proxy / mplx binaries. a2a-rs 0.13 would clear
+    # these, but it removed DefaultRequestProcessor and rebuilt the server around
+    # ports, so the test has to be rewritten rather than repointed; #53 left it at
+    # 0.1 for that reason. The two rmcp ignores are gone: the MCP tests run against
+    # rmcp 3.17.
     "RUSTSEC-2026-0346",  # rustls 0.21 (via reqwest 0.11)
     "RUSTSEC-2026-0349",  # rustls 0.21 (via reqwest 0.11)
     "RUSTSEC-2026-0382",  # rustls-webpki 0.101 (via reqwest 0.11)
